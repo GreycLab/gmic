@@ -3169,13 +3169,13 @@ gmic& gmic::print(const CImg<unsigned int> *const callstack_selection, const cha
     message.assign(siz);
     message[message.width() - 2] = 0;
     cimg_vsnprintf(message,message.width(),format,ap);
+    va_end(ap);
     if (message[message.width() - 2]) { // Buffer too short for the string: try with a larger buffer
       siz*=2;
       if (siz>=1048576) { cimg::strellipsize(message,message.width() - 2); break; }
     } else break;
   } while (true);
   strreplace_fw(message);
-  va_end(ap);
 
   // Display message.
   cimg::mutex(29);
