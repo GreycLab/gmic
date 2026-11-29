@@ -7421,10 +7421,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               if (sep1=='%') nvalue1 = vmin + (vmax - vmin)*value1/100;
             }
             const unsigned int
-              _nb_levels = std::max(1U,
-                                    (unsigned int)cimg::round(sep=='%'?
-                                                              nb_levels*(1 + nvalue1 - nvalue0)/100:
-                                                              nb_levels));
+              _nb_levels = (unsigned int)std::max(1.,cimg::round(sep=='%'?
+                                                                 nb_levels*(1 + nvalue1 - nvalue0)/100:
+                                                                 nb_levels));
             gmic_apply(equalize(_nb_levels,(T)nvalue0,(T)nvalue1),true);
           }
           is_change = true;
@@ -8037,10 +8036,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 if (sep1=='%') nvalue1 = vmin + (vmax - vmin)*value1/100;
               }
               const unsigned int
-                _nb_levels = std::max(1U,
-                                      (unsigned int)cimg::round(sep=='%'?
-                                                                value*(1 + nvalue1 - nvalue0)/100:
-                                                                value));
+                _nb_levels = (unsigned int)std::max(1.,cimg::round(sep=='%'?
+                                                                   value*(1 + nvalue1 - nvalue0)/100:
+                                                                   value));
               gmic_apply(histogram(_nb_levels,(T)nvalue0,(T)nvalue1),false);
             }
           } else arg_error(builtin_command);
