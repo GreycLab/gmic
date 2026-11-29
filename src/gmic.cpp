@@ -2176,7 +2176,10 @@ double gmic::mp_dollar(const char *const str, void *const p_list) {
         switch (loop_type) {
         case 0 : { // repeat...done
           const unsigned int *const rd = gmic_instance.repeatdones.data(0,gmic_instance.nb_repeatdones - 1);
-          res = *str=='>'?(double)rd[1]:*str=='<'?rd[2] - 1.0:rd[1] + rd[2]<=1?0.0:rd[1]/(rd[1] + rd[2] - 1.0);
+          const double sum = (double)rd[1] + rd[2];
+          res = *str=='>'?(double)rd[1]:
+            *str=='<'?(rd[2]==~0U?cimg::type<double>::inf():rd[2]?rd[2] - 1.0:0.0):
+            (rd[2]==~0U || !rd[1] || sum<=1.0)?0.0:rd[1]/(sum - 1.0);
         } break;
         case 1 : { // do...while
           const unsigned int *const dw = gmic_instance.dowhiles.data(0,gmic_instance.nb_dowhiles - 1);
