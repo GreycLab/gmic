@@ -4402,7 +4402,7 @@ CImg<char> gmic::substitute_item(const char *const source,
                                  const CImg<unsigned int> *const command_selection,
                                  const bool is_image_expr) {
   if (!source) return CImg<char>();
-  CImg<char> substituted_items(512), inbraces, substr(40), vs;
+  CImg<char> substituted_items(512), inbraces, substr(257), vs;
   CImg<unsigned int> _ind;
   const char dot = is_image_expr?'.':0;
   char *ptr_sub = substituted_items.data();
@@ -4684,7 +4684,7 @@ CImg<char> gmic::substitute_item(const char *const source,
             }
             while (*feature!=',') ++feature;
             ++feature;
-          } else if (cimg_sscanf(inbraces,"%255[a-zA-Z0-9_]%c",substr.assign(256).data(),&(sep = 0))==2 && sep==',') {
+          } else if (cimg_sscanf(inbraces,"%255[a-zA-Z0-9_]%c",substr.data(),&(sep = 0))==2 && sep==',') {
             selection2cimg(substr,images.size(),image_names,"Item substitution '{name,feature}'").move_to(_ind);
             if (_ind.height()!=1)
               error(true,0,0,
@@ -4886,10 +4886,8 @@ CImg<char> gmic::substitute_item(const char *const source,
       // Substitute '$?' -> String to describe the current command selection.
       if (nsource[1]=='?') {
         if (command_selection) {
-          const unsigned int substr_width = (unsigned int)substr.width();
           selection2string(*command_selection,1,substr);
           CImg<char>::append_string_to(substr,substituted_items,ptr_sub);
-          substr.assign(substr_width);
           nsource+=2;
         } else CImg<char>::append_string_to(*(nsource++),substituted_items,ptr_sub);
 
@@ -4975,10 +4973,10 @@ CImg<char> gmic::substitute_item(const char *const source,
         // Substitute '$$command' and '$${command}' -> Source of custom command.
       } else if (nsource[1]=='$' &&
                  ((is_braces &&
-                   (cimg_sscanf(inbraces,"%255[a-zA-Z0-9_]",substr.assign(257).data())==1 ||
+                   (cimg_sscanf(inbraces,"%255[a-zA-Z0-9_]",substr.data())==1 ||
                     (*substr='+',cimg_sscanf(inbraces,"+%255[a-zA-Z0-9_]",substr.data(1)))==1) &&
                    !inbraces[std::strlen(substr)]) ||
-                  (cimg_sscanf(nsource + 2,"%255[a-zA-Z0-9_]",substr.assign(257).data())==1 ||
+                  (cimg_sscanf(nsource + 2,"%255[a-zA-Z0-9_]",substr.data())==1 ||
                    (*substr='+',cimg_sscanf(nsource + 2,"+%255[a-zA-Z0-9_]",substr.data(1)))==1)) &&
                  (*substr<'0' || *substr>'9')) {
         const CImg<char>& name = is_braces?inbraces:substr;
@@ -4998,9 +4996,9 @@ CImg<char> gmic::substitute_item(const char *const source,
         // Substitute '$name' and '${name}' -> Variable, image index or environment variable.
       } else if (!is_2dollars &&
                  (((is_braces && cimg_sscanf(inbraces,"%255[a-zA-Z0-9_]",
-                                             substr.assign(256).data())==1) &&
+                                             substr.data())==1) &&
                    !inbraces[std::strlen(substr)]) ||
-                  (cimg_sscanf(nsource + 1,"%255[a-zA-Z0-9_]",substr.assign(256).data())==1)) &&
+                  (cimg_sscanf(nsource + 1,"%255[a-zA-Z0-9_]",substr.data())==1)) &&
                  (*substr<'0' || *substr>'9')) {
         const CImg<char>& name = is_braces?inbraces:substr;
 
