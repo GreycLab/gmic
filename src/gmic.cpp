@@ -8808,13 +8808,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                (ind0=selection2cimg(argx,images.size(),image_names,"matchpatch")).height()==1) &&
               patch_width>=1 && patch_height>=1 && patch_depth>=1 &&
               nb_iterations>=0 && nb_randoms>=0 && is_score<=1) {
-            const CImg<T> *initialization = 0;
             patch_width = cimg::round(patch_width);
             patch_height = cimg::round(patch_height);
             patch_depth = cimg::round(patch_depth);
             nb_iterations = cimg::round(nb_iterations);
             nb_randoms = cimg::round(nb_randoms);
-            if (ind0) initialization = &images[*ind0];
             print(0,"Estimate correspondence map between image%s and patch image [%u], "
                   "using %gx%gx%g patches, %g iteration%s, %g randomization%s and occurrence penalization %g "
                   "(%sscore returned).",
@@ -8826,6 +8824,8 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   patch_penalization,
                   is_score?"":"no ");
             const CImg<T> patch_image = gmic_image_arg(*ind);
+            const CImg<T> initialization_img = ind0?gmic_image_arg(*ind0):CImg<T>::empty();
+            const CImg<T> *const initialization = ind0?&initialization_img:0;
             cimg_forY(selection,l) gmic_apply(gmic_matchpatch(patch_image,
                                                               (unsigned int)patch_width,
                                                               (unsigned int)patch_height,
