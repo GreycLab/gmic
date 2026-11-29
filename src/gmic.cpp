@@ -12438,7 +12438,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             CImgList<T>::get_unserialize(img).move_to(g_list);
             if (g_list) {
               const CImg<T>& back = g_list.back();
-              if (back.width()==1 && back.depth()==1 && back.spectrum()==1 &&
+              if (back.width()==1 && back.height()>=4 && back.depth()==1 && back.spectrum()==1 &&
                   back[0]=='G' && back[1]=='M' && back[2]=='Z' && !back[3]) { // .gmz serialization
                 g_list_c.assign();
                 const unsigned int pend = (unsigned int)back.size();
@@ -14393,7 +14393,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           g_list.load_cimg(filename);
           bool is_gmz = false;
           const CImg<char> back = g_list?CImg<char>(g_list.back()):CImg<char>::empty();
-          if (back.width()==1 && back.depth()==1 && back.spectrum()==1 &&
+          if (back.width()==1 && back.height()>=4 && back.depth()==1 && back.spectrum()==1 &&
               back[0]=='G' && back[1]=='M' && back[2]=='Z' && !back[3]) {
             const unsigned int pend = (unsigned int)back.size();
             for (unsigned int p = 4; p<pend; ) { // Retrieve list of image names
@@ -14797,7 +14797,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               // If .gmz file without extension, process images names anyway.
               bool is_gmz = false;
               const CImg<char> back = g_list?CImg<char>(g_list.back()):CImg<char>::empty();
-              if (back.width()==1 && back.depth()==1 && back.spectrum()==1 &&
+              if (back.width()==1 && back.height()>=4 && back.depth()==1 && back.spectrum()==1 &&
                   back[0]=='G' && back[1]=='M' && back[2]=='Z' && !back[3]) {
                 g_list_c.assign();
                 const unsigned int pend = (unsigned int)back.size();
