@@ -5272,10 +5272,8 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
       if (is_subst_item)
         substitute_item(initial_item,images,image_names,parent_images,parent_image_names,
                         variable_sizes,command_selection,false).move_to(_item);
-      else
-        CImg<char>::string(initial_item).move_to(_item);
 
-      char *item = _item;
+      const char *item = _item?_item.data():initial_item;
       const char *argument = initial_argument;
       if ((*item==',' || (*item=='{' && was_lbrace_command)) && !item[1]) { ++position; continue; }
 
@@ -5521,9 +5519,18 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
       if (is_command) {
 
         // Extract selection string.
-        char *ps = item;
+        const char *ps = item;
         while (*ps && *ps!='.' && *ps!='[') ++ps;
-        if (*ps) strreplace_fw(ps);
+        if (*ps) {
+          if (!_item) {
+            const unsigned int item_off = (unsigned int)(item - initial_item);
+            const unsigned int ps_off = (unsigned int)(ps - initial_item);
+            CImg<char>::string(initial_item).move_to(_item);
+            item = _item.data() + item_off;
+            ps = _item.data() + ps_off;
+          }
+          strreplace_fw(_item.data() + (ps - _item.data()));
+        }
         err = sep0 = sep1 = 0;
 
         if (!*ps) err = 1; // No selection provided
