@@ -1144,12 +1144,9 @@ CImg<T>& inpaint_patch(const CImg<t>& mask, const unsigned int patch_size=11,
       }
     }
     // Add also target point as a center for the patch lookup.
-    if (++nb_lookup_candidates>=lookup_candidates._height) {
-      lookup_candidates.resize(2,-200,1,1,0);
-      ptr_lookup_candidates = lookup_candidates.data(0,nb_lookup_candidates);
-    }
     *(ptr_lookup_candidates++) = (unsigned int)target_x;
     *(ptr_lookup_candidates++) = (unsigned int)target_y;
+    ++nb_lookup_candidates;
 
     // Divide the size of lookup regions if several lookup sources are detected.
     unsigned int final_lookup_size = _lookup_size;
