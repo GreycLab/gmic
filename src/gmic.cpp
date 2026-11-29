@@ -3638,6 +3638,7 @@ const char *gmic::set_variable(const char *const name, const char operation,
       nb_cpus = (int)cimg::nb_cpus();
       cimg_snprintf(s_value,s_value.width(),"%d",nb_cpus);
       CImg<char>::string(s_value).move_to(vars[ind]);
+      varlengths[ind] = vars[ind]._width - 1;
     }
 #if cimg_use_openmp!=0
     if (!gmic_getenv("OMP_NUM_THREADS")) omp_set_num_threads(nb_cpus);
