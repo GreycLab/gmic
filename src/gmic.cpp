@@ -11025,9 +11025,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                                 "Compute bitwise right rotation of image%s by image [%d]",
                                 gmic_selection.data(),ind[0],
                                 ror,
-                                "Compute bitwise left rotation of image%s by expression %s",
+                                "Compute bitwise right rotation of image%s by expression %s",
                                 gmic_selection.data(),gmic_argument_text_printed(),
-                                "Compute sequential bitwise left rotation of image%s");
+                                "Compute sequential bitwise right rotation of image%s");
 
         // 'rotate'.
         if (id_builtin_command==id_rotate) {
