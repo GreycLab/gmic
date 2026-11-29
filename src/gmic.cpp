@@ -6694,14 +6694,14 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
         // 'delete'.
         if (id_builtin_command==id_delete && no_get_selection) {
           gmic_substitute_args(false);
-          const CImg<T> arg = CImg<char>::string(argument);
+          const CImg<char> arg = CImg<char>::string(argument);
           const unsigned int pend = (unsigned int)arg.size();
           g_list_c.assign();
           for (unsigned int p = 0; p<pend; ) { // Retrieve list of filenames
             unsigned int np = p;
             while (np<pend && arg[np] && arg[np]!=',') ++np;
             if (np<pend) {
-              CImg<T>(arg.data(p),1,++np - p,1,1,true).move_to(g_list_c);
+              CImg<char>(arg.data(p),1,++np - p,1,1,true).move_to(g_list_c);
               g_list_c.back().back() = 0;
             }
             p = np;
