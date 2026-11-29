@@ -14724,6 +14724,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           is_debug = o_is_debug;
           verbosity = o_verbosity;
           o_status.move_to(status);
+          cimg::fclose(gfile);
           if (is_add_error) {
             if (is_network_file)
               error(true,0,0,
@@ -14734,7 +14735,6 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                     "Command 'input': File '%s' is not recognized as a custom command file.",
                     filename0);
           }
-          cimg::fclose(gfile);
           if (is_verbose) {
             unsigned int count_total = 0;
             for (unsigned int l = 0; l<gmic_comslots; ++l) count_total+=commands[l].size();
