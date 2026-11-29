@@ -3989,7 +3989,7 @@ CImg<unsigned int> gmic::selection2cimg(const char *const string, const unsigned
 
   if (res) {
     if (!is_inverse && res.height()==1) { // Single interval: optimized code
-      uind0 = res[0]; uind1 = res[1]; ustep = res[2]; siz = (uind1 - uind0)/ustep + 1;
+      uind0 = res[0]; uind1 = res[1]; ustep = res[2]; siz = (uind1 - uind0 + 1)/ustep;
       res.assign(1,siz); off = 0;
       for (unsigned int uind = uind0; uind<=uind1; uind+=ustep) res[off++] = uind;
     } else if (is_inverse) {
