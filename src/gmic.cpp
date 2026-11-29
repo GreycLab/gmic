@@ -4740,6 +4740,9 @@ CImg<char> gmic::substitute_item(const char *const source,
                   values.assign(1,inds.height());
                   cimg_foroff(inds,q) values[q] = img[inds[q]];
                 } catch (gmic_exception &e) {
+                  is_debug = o_is_debug; // Restore state before reporting the error (otherwise it is silenced)
+                  verbosity = o_verbosity;
+                  o_status.move_to(status);
                   const char *const e_ptr = std::strstr(e.what(),": ");
                   error(true,0,0,
                         "Item substitution '{%s}': %s",
