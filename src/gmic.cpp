@@ -14801,7 +14801,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             verbosity = 0;
             is_debug = false;
             try {
-              add_commands(gfile,filename,o_is_debug,&count_new,&count_replaced,
+              add_commands(gfile,filename,add_debug_info,&count_new,&count_replaced,
                            allow_main_ && callstack.size()==1 && !is_command_input?&is_main_:0);
             } catch (...) {
               is_add_error = true; is_main_ = false;
