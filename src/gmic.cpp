@@ -7896,7 +7896,8 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   image_names.remove(uind);
                   --off;
                 } else if (g_list.size()==1) {
-                  g_list[0].move_to(images[uind]);
+                  try { g_list[0].move_to(images[uind]); }
+                  catch (CImgException&) { --nb_foreachdones; callstack.remove(); cimg::mutex(27,0); throw; }
                   g_list_c[0].move_to(image_names[uind]);
                 } else {
                   images.remove(uind);
