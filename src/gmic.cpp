@@ -5919,7 +5919,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             --nbc;
           } else sep = *argx = 0;
 
-          if (((!nbc & ((err = sscanf_lfcc(p_argument,&sigma,&sep,&end))==1 || (err==2 && sep=='%'))) ||
+          if (((!nbc && ((err = sscanf_lfcc(p_argument,&sigma,&sep,&end))==1 || (err==2 && sep=='%'))) ||
                (nbc==1 && cimg_sscanf(p_argument,"%lf,%u%c",
                                       &sigma,&boundary,&end)==2) ||
                (nbc==1 && cimg_sscanf(p_argument,"%lf%c,%u%c",
@@ -5968,7 +5968,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             p_argument+=1 + std::strlen(argx);
             --nbc;
           } else sep = *argx = 0;
-          if (((!nbc & ((err = sscanf_lfcc(p_argument,&sigma,&sep,&end))==1 || (err==2 && sep=='%'))) ||
+          if (((!nbc && ((err = sscanf_lfcc(p_argument,&sigma,&sep,&end))==1 || (err==2 && sep=='%'))) ||
                (nbc==1 && cimg_sscanf(p_argument,"%lf,%u%c",
                                       &sigma,&order,&end)==2) ||
                (nbc==1 && cimg_sscanf(p_argument,"%lf%c,%u%c",
