@@ -9660,7 +9660,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                      !std::strcmp(uext,"hpp") || !std::strcmp(uext,"h") ||
                      !std::strcmp(uext,"pan") || !std::strcmp(uext,"pnk") ||
                      !std::strcmp(uext,"pgm") || !std::strcmp(uext,"ppm") ||
-                     !std::strcmp(uext,"ppm") || !std::strcmp(uext,"hdr") ||
+                     !std::strcmp(uext,"pnm") || !std::strcmp(uext,"hdr") ||
                      !std::strcmp(uext,"nii")) {
 
             // .cpp, .c, .hpp, .h, .pan, .pnk, .pgm, .ppm, .pnm, .hdr or .nii file.
