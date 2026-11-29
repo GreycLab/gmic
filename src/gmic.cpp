@@ -3964,7 +3964,8 @@ CImg<unsigned int> gmic::selection2cimg(const char *const string, const unsigned
             } else error(true,"Command '%s': Invalid %s '%s%s%s' (syntax error after colon ':').",
                          command,stype,ctypel,string,ctyper);
           }
-        }
+        } else error(true,"Command '%s': Invalid %s '%s%s%s' (syntax error after dash '-').",
+                     command,stype,ctypel,string,ctyper);
       }
       if (iind0>iind1) cimg::swap(iind0,iind1);
       _gmic_add_interval(iind0,iind1,istep);
