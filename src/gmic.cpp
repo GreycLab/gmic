@@ -3414,7 +3414,6 @@ gmic& gmic::error(const bool output_header, const char *const format, ...) {
                      s_callstack.data(),message.data() + (is_cr?1:0));
   CImg<char>::string(full_message).move_to(status);
   message.assign();
-  is_running = false;
   throw gmic_exception(0,status);
 }
 
@@ -3477,7 +3476,6 @@ gmic& gmic::error(const bool output_header, const CImg<unsigned int> *const call
                      s_callstack.data(),message.data() + (is_cr?1:0));
   CImg<char>::string(full_message).move_to(status);
   message.assign();
-  is_running = false;
   throw gmic_exception(command,status);
 }
 
@@ -5051,14 +5049,21 @@ template<typename T>
 gmic& gmic::run(const char *const command_line,
                 CImgList<T> &images, CImgList<char> &image_names) {
   cimg::mutex(26);
-  if (is_running)
+  if (is_running) {
+    cimg::mutex(26,0);
     error(true,0,0,
           "An instance of the G'MIC interpreter %p is already running.",
           (void*)this);
+  }
   is_running = true;
   cimg::mutex(26,0);
   starting_command_line = command_line;
-  _run(command_line_to_CImgList(command_line),images,image_names,true);
+  try {
+    _run(command_line_to_CImgList(command_line),images,image_names,true);
+  } catch (...) {
+    is_running = false;
+    throw;
+  }
   is_running = false;
   return *this;
 }
