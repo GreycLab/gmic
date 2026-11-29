@@ -3831,7 +3831,7 @@ gmic& gmic::add_commands(const char *const data_commands, const char *const comm
            (*nlines<'0' || *nlines>'9') && sep==':' && *s_body!='=') || ((*s_name = 0), hash==~0U)) {
         const char *_s_body = s_body;
         if (sep==':') while (*_s_body && cimg::is_blank(*_s_body)) ++_s_body;
-        CImg<char> body = CImg<char>::string(hash==~0U && !*s_name?lines:_s_body);
+        CImg<char> body = CImg<char>::string(hash==~0U && !*s_name?lines:_s_body,!add_debug_info);
         if (hash==~0U && !*s_name) std::strcpy(s_name,"_main_");
         if (is_main_ && !std::strcmp(s_name,"_main_")) *is_main_ = true;
         hash = hashcode(s_name,false);
@@ -3879,7 +3879,7 @@ gmic& gmic::add_commands(const char *const data_commands, const char *const comm
 
       } else { // Continuation of a previous line
         if (!is_last_slash) CImg<char>::append_string_to(' ',commands[hash][pos],ptr_body);
-        const CImg<char> body = CImg<char>(lines,(unsigned int)(linee - lines + 2));
+        const CImg<char> body(lines,(unsigned int)(linee - lines + 2),1,1,1,true);
         command_has_arguments[hash](pos,0) |= (char)has_arguments(body);
         if (add_debug_info && !is_last_slash) { // Insert code with debug info
           if (command_files.width()<2)
