@@ -3054,7 +3054,7 @@ void gmic::pop_callstack(const unsigned int min_callstack_size) {
 //---------------------------------------
 CImgList<char> gmic::command_line_to_CImgList(const char *const command_line) {
   if (!command_line || !*command_line) return CImgList<char>();
-  bool is_dquoted = false, is_subst = false;
+  bool is_dquoted = false, is_subst = false, is_item = false;
   const char *ptrs0 = command_line;
   while (is_blank(*ptrs0)) ++ptrs0; // Remove leading spaces to first item
   CImg<char> item((unsigned int)std::strlen(ptrs0) + 2);
@@ -3080,6 +3080,7 @@ CImgList<char> gmic::command_line_to_CImgList(const char *const command_line) {
       default : *(ptrd++) = '\\';
       }
       *(ptrd++) = c;
+      is_item = true;
     } else if (is_dquoted) { // If non-escaped character inside string
       if (c==1) { // Discard debug info inside string
         while (c && c!=' ') c = *(++ptrs);
@@ -3096,14 +3097,14 @@ CImgList<char> gmic::command_line_to_CImgList(const char *const command_line) {
         default : *(ptrd++) = c;
         }
     } else { // Non-escaped character outside string
-      if (c=='\"') is_dquoted = true;
+      if (c=='\"') { is_dquoted = true; is_item = true; }
       else if (is_blank(c)) {
         *ptrd = 0;
         if (is_subst) *(++ptrd) = 1; // Item has to be substituted
         CImg<char>(item.data(),(unsigned int)(ptrd - item.data() + 1)).move_to(items);
         ptrd = item.data();
         while (is_blank(*++ptrs)) {} --ptrs; // Remove trailing spaces to next item
-        is_subst = false;
+        is_subst = is_item = false;
       } else {
         if (c=='$' || c=='{' || c=='}' ||
             (c=='.' &&
@@ -3119,6 +3120,7 @@ CImgList<char> gmic::command_line_to_CImgList(const char *const command_line) {
                   (ptrs[3]=='.'))))))))
           is_subst = true;
         *(ptrd++) = c;
+        is_item = true;
       }
     }
   }
@@ -3139,7 +3141,7 @@ CImgList<char> gmic::command_line_to_CImgList(const char *const command_line) {
     error(true,"Invalid command line: Double quotes are not closed in expression '%s'.",
           str.data());
   }
-  if (ptrd!=item.data() && !is_blank(c)) {
+  if (is_item) {
     *ptrd = 0;
     if (is_subst) *(++ptrd) = 1; // Item has to be substituted
     CImg<char>(item.data(),(unsigned int)(ptrd - item.data() + 1)).move_to(items);
