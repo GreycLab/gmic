@@ -4983,7 +4983,7 @@ CImg<char> gmic::substitute_item(const char *const source,
         if (search_sorted(name,command_names[hash],command_names[hash].size(),uind)) {
           CImg<char> sc = CImg<char>::string(commands[hash][uind],false);
           cimg_foroff(sc,p) if (sc[p]==1 && (!p || sc[p - 1]==' ')) // Discard debug info
-            while (sc[p]!=' ' && p<(cimg_ulong)sc.width()) sc[p++] = 0;
+            while (p<(cimg_ulong)sc.width() && sc[p]!=' ') sc[p++] = 0;
           sc.discard(CImg<char>::vector(0)).autocrop(' ').unroll('x').move_to(inbraces);
           inbraces.append_string_to(substituted_items,ptr_sub);
         }
