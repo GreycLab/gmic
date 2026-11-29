@@ -13377,9 +13377,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 std::memcpy(command_code_text.data() + 128,"(...)",5);
                 std::memcpy(command_code_text.data() + 133,command_code + ls - 130,131);
               } else std::strcpy(command_code_text.data(),command_code);
-              for (char *ptrs = command_code_text, *ptrd = ptrs; *ptrs || (bool)(*ptrd = 0);
-                   ++ptrs)
-                if (*ptrs==1) { do ++ptrs; while (*ptrs && *ptrs!=' '); if (!*ptrs) { *ptrd = 0; break; } } else *(ptrd++) = *ptrs;
+              for (char *ptrs = command_code_text, *ptrd = ptrs; *ptrs || (bool)(*ptrd = 0); ++ptrs)
+                if (*ptrs==1) { do ++ptrs; while (*ptrs && *ptrs!=' '); if (!*ptrs) { *ptrd = 0; break; } }
+                else *(ptrd++) = *ptrs;
               debug("Found custom command '%s: %s' (%s).",
                     command_name,command_code_text.data(),
                     command_has_arguments[hash_custom](ind_custom,0)?"takes arguments":
@@ -13637,9 +13637,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 std::memcpy(command_code_text.data() + 128,"(...)",5);
                 std::memcpy(command_code_text.data() + 133,substituted_command.data() + l - 130,131);
               } else std::strcpy(command_code_text.data(),substituted_command.data());
-              for (char *ptrs = command_code_text, *ptrd = ptrs; *ptrs || (bool)(*ptrd = 0);
-                   ++ptrs)
-                if (*ptrs==1) { do ++ptrs; while (*ptrs && *ptrs!=' '); if (!*ptrs) { *ptrd = 0; break; } } else *(ptrd++) = *ptrs;
+              for (char *ptrs = command_code_text, *ptrd = ptrs; *ptrs || (bool)(*ptrd = 0); ++ptrs)
+                if (*ptrs==1) { do ++ptrs; while (*ptrs && *ptrs!=' '); if (!*ptrs) { *ptrd = 0; break; } }
+                else *(ptrd++) = *ptrs;
               debug("Expand command line for command '%s' to: '%s'.",command_name,command_code_text.data());
             }
 
