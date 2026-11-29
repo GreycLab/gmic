@@ -7869,19 +7869,15 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                      command_selection,false);
               } catch (gmic_exception &e) {
                 check_elif = false;
-                int nb_levels = 0;
-                for (nb_levels = 1; nb_levels && position<command_line.size(); ++position) {
+                int nb_levels = 1 + nb_remaining_fr;
+                for (; nb_levels && position<command_line.size(); ++position) {
                   it = command_line[position];
                   if (*it==1)
                     is_debug_info|=get_debug_info(command_line[position].data(),next_debug_line,next_debug_filename);
                   else {
                     _is_get = *it=='+';
-                    if (*it==1)
-                      is_debug_info|=get_debug_info(command_line[position].data(),next_debug_line,next_debug_filename);
-                    else {
-                      it+=(_is_get || *it=='-');
-                      gmic_if_flr ++nb_levels; gmic_elif_flr --nb_levels;
-                    }
+                    it+=(_is_get || *it=='-');
+                    gmic_if_flr ++nb_levels; gmic_elif_flr --nb_levels;
                   }
                 }
                 cimg::swap(exception._command,e._command);
@@ -7922,7 +7918,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               }
 
               cimg::mutex(27,0);
-              if (exception._message) throw exception;
+              if (exception._message) { --nb_foreachdones; callstack.remove(); throw exception; }
             }
 
             --nb_foreachdones;
