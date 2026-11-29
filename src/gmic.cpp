@@ -3895,7 +3895,7 @@ CImg<unsigned int> gmic::selection2cimg(const char *const string, const unsigned
   } else if (*string=='-' && string[1]=='2' && string[2]==',' &&
              string[3]=='-' && string[4]=='1' && !string[5]) { // [-2,-1]
     if (index_end>=2) return CImg<unsigned int>::vector(index_end - 2,index_end - 1);
-  } else if (*string=='-' && string[1]>='0' && string[2]<='9' && !string[2]) { // Single negative digit
+  } else if (*string=='-' && string[1]>='0' && string[1]<='9' && !string[2]) { // Single negative digit
     const unsigned int ind = index_end - string[1] + '0';
     if (ind<index_end) return CImg<unsigned int>::vector(ind);
   } else if (*string=='^') {
@@ -6067,7 +6067,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                     nb_frames,nb_frames!=1?"s":"",cam_index,capture_width,capture_height,
                     skip_frames,skip_frames!=1?"s":"");
             else print(0,"Insert %g image%s from camera #%g, skipping %g frame%s.",
-                       cam_index,nb_frames,nb_frames!=1?"s":"",
+                       nb_frames,nb_frames!=1?"s":"",cam_index,
                        skip_frames,skip_frames!=1?"s":"");
             gmic_use_title;
             cimg_snprintf(title,_title.width(),"camera_%g",cam_index);
