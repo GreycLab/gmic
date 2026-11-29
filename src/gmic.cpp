@@ -245,6 +245,12 @@ static CImg<T>& append_string_to(const char *const src, const unsigned int len, 
   return str;
 }
 
+// Append null-terminated C-string 'src' to target string 'str'.
+// 'ptrd' is an updated pointer to the null terminator of 'str'.
+static CImg<T>& append_string_to(const char *const src, CImg<T>& str, T* &ptrd) {
+  return src?append_string_to(src,(unsigned int)std::strlen(src),str,ptrd):str;
+}
+
 // Returns a copy-marked version of an image name.
 // This method does not have an 'in-place' version, as it is always preferable to call the new instance version.
 // This method is only called for type 'T = char'.
@@ -4436,7 +4442,7 @@ CImg<char> gmic::substitute_item(const char *const source,
             }
           }
         }
-        if (N) { CImg<char>::string(str,false,true).append_string_to(substituted_items,ptr_sub); nsource+=N; }
+        if (N) { CImg<char>::append_string_to(str,substituted_items,ptr_sub); nsource+=N; }
         else CImg<char>::append_string_to(*(nsource++),substituted_items,ptr_sub);
         continue;
 
@@ -4618,7 +4624,7 @@ CImg<char> gmic::substitute_item(const char *const source,
                   if (flush_request) ik = false;
                 }
               }
-              if (is_substituted) CImg<char>::string(substr,false,true).append_string_to(substituted_items,ptr_sub);
+              if (is_substituted) CImg<char>::append_string_to(substr,substituted_items,ptr_sub);
               if (e_feature) {
                 *e_feature = ','; feature = e_feature + 1;
                 CImg<char>::append_string_to(delimiter,substituted_items,ptr_sub);
@@ -4653,7 +4659,7 @@ CImg<char> gmic::substitute_item(const char *const source,
             cimg::strunescape(inbraces);
             for (*substr = 0; *s; ++s) {
               cimg_snprintf(substr,substr.width(),"%d%c",(int)(unsigned char)*s,delimiter);
-              CImg<char>::string(substr,false,true).append_string_to(substituted_items,ptr_sub);
+              CImg<char>::append_string_to(substr,substituted_items,ptr_sub);
             }
             if (*substr) *(--ptr_sub) = 0; // Remove last delimiter
           }
@@ -4809,7 +4815,7 @@ CImg<char> gmic::substitute_item(const char *const source,
                 o_status.move_to(status);
                 cimg_foroff(values,q) {
                   cimg_snprintf(substr,substr.width(),"%.17g%c",(double)values[q],delimiter);
-                  CImg<char>::string(substr,false,true).append_string_to(substituted_items,ptr_sub);
+                  CImg<char>::append_string_to(substr,substituted_items,ptr_sub);
                 }
                 if (values) *(--ptr_sub) = 0; // Remove last delimiter
               }
@@ -4832,7 +4838,7 @@ CImg<char> gmic::substitute_item(const char *const source,
               img.eval(output,feature,0,0,0,0,&images);
               if (is_string) {
                 vs.assign(output.height() + 1,1,1,1).fill(output).back() = 0;
-                CImg<char>::string(vs,false,true).append_string_to(substituted_items,ptr_sub);
+                CImg<char>::append_string_to(vs,substituted_items,ptr_sub);
               } else {
                 if (output.height()>1) { // Vector-valued result
                   output.value_string(delimiter,0,is_rounded?"%g":"%.17g").move_to(vs);
@@ -4853,7 +4859,7 @@ CImg<char> gmic::substitute_item(const char *const source,
           }
         }
         if (is_substituted && *substr)
-          CImg<char>::string(substr,false,true).append_string_to(substituted_items,ptr_sub);
+          CImg<char>::append_string_to(substr,substituted_items,ptr_sub);
         continue;
 
         //  '${...}' and '$${...}' expressions.
@@ -4882,7 +4888,7 @@ CImg<char> gmic::substitute_item(const char *const source,
         if (command_selection) {
           const unsigned int substr_width = (unsigned int)substr.width();
           selection2string(*command_selection,1,substr);
-          CImg<char>::string(substr,false,true).append_string_to(substituted_items,ptr_sub);
+          CImg<char>::append_string_to(substr,substituted_items,ptr_sub);
           substr.assign(substr_width);
           nsource+=2;
         } else CImg<char>::append_string_to(*(nsource++),substituted_items,ptr_sub);
@@ -4890,19 +4896,19 @@ CImg<char> gmic::substitute_item(const char *const source,
         // Substitute '$!' -> Number of images in the list.
       } else if (nsource[1]=='!') {
         cimg_snprintf(substr,substr.width(),"%u",images.size());
-        CImg<char>::string(substr,false,true).append_string_to(substituted_items,ptr_sub);
+        CImg<char>::append_string_to(substr,substituted_items,ptr_sub);
         nsource+=2;
 
         // Substitute '$^' -> Verbosity level.
       } else if (nsource[1]=='^') {
         cimg_snprintf(substr,substr.width(),"%d",verbosity);
-        CImg<char>::string(substr,false,true).append_string_to(substituted_items,ptr_sub);
+        CImg<char>::append_string_to(substr,substituted_items,ptr_sub);
         nsource+=2;
 
         // Substitute '$|' -> Timer value.
       } else if (nsource[1]=='|') {
         cimg_snprintf(substr,substr.width(),"%.17g",(cimg::time() - reference_time)/1000.);
-        CImg<char>::string(substr,false,true).append_string_to(substituted_items,ptr_sub);
+        CImg<char>::append_string_to(substr,substituted_items,ptr_sub);
         nsource+=2;
 
         // Substitute '$/' -> Current call stack.
@@ -4963,7 +4969,7 @@ CImg<char> gmic::substitute_item(const char *const source,
             else cimg_snprintf(substr,substr.width(),"%.17g",fwd/((double)fwd + bwd));
           }
         }
-        CImg<char>::string(substr,false,true).append_string_to(substituted_items,ptr_sub);
+        CImg<char>::append_string_to(substr,substituted_items,ptr_sub);
         nsource+=2;
 
         // Substitute '$$command' and '$${command}' -> Source of custom command.
@@ -5024,7 +5030,7 @@ CImg<char> gmic::substitute_item(const char *const source,
           is_return = false;
         }
         if (status.width()>1)
-          CImg<char>::string(status,false,true).append_string_to(substituted_items,ptr_sub);
+          CImg<char>::append_string_to(status,substituted_items,ptr_sub);
 
         // Replace '$' by itself.
       } else CImg<char>::append_string_to(*(nsource++),substituted_items,ptr_sub);
@@ -13373,7 +13379,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               } else std::strcpy(command_code_text.data(),command_code);
               for (char *ptrs = command_code_text, *ptrd = ptrs; *ptrs || (bool)(*ptrd = 0);
                    ++ptrs)
-                if (*ptrs==1) do ++ptrs; while (*ptrs!=' '); else *(ptrd++) = *ptrs;
+                if (*ptrs==1) { do ++ptrs; while (*ptrs && *ptrs!=' '); if (!*ptrs) { *ptrd = 0; break; } } else *(ptrd++) = *ptrs;
               debug("Found custom command '%s: %s' (%s).",
                     command_name,command_code_text.data(),
                     command_has_arguments[hash_custom](ind_custom,0)?"takes arguments":
@@ -13450,13 +13456,13 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 if (nsource[1]=='#') {
                   nsource+=2;
                   cimg_snprintf(substr,substr.width(),"%u",nb_arguments);
-                  CImg<char>::string(substr,false,true).append_string_to(substituted_command,ptr_sub);
+                  CImg<char>::append_string_to(substr,substituted_command,ptr_sub);
                   has_arguments = true;
 
                   // Substitute $* -> copy of the specified arguments string.
                 } else if (nsource[1]=='*') {
                   nsource+=2;
-                  CImg<char>::string(argument,false,true).append_string_to(substituted_command,ptr_sub);
+                  CImg<char>::append_string_to(argument,substituted_command,ptr_sub);
                   has_arguments = true;
 
                   // Substitute $"*" -> copy of the specified "quoted" arguments string.
@@ -13475,7 +13481,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   nsource+=3;
                   cimg_forY(selection,i) {
                     cimg_snprintf(substr,substr.width(),"%u,",selection[i]);
-                    CImg<char>::string(substr,false,true).append_string_to(substituted_command,ptr_sub);
+                    CImg<char>::append_string_to(substr,substituted_command,ptr_sub);
                   }
                   if (selection) *(--ptr_sub) = 0; // Remove last delimiter
 
@@ -13487,7 +13493,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   CImg<char>::append_string_to(' ',substituted_command,ptr_sub);
                   for (unsigned int i = 0; i<=nb_arguments; ++i) {
                     cimg_snprintf(substr,substr.width(),"%s%u%c",title,i,i==nb_arguments?'=':',');
-                    CImg<char>::string(substr,false,true).append_string_to(substituted_command,ptr_sub);
+                    CImg<char>::append_string_to(substr,substituted_command,ptr_sub);
                   }
                   for (unsigned int i = 0; i<=nb_arguments; ++i) {
                     CImg<char>::append_string_to('\"',substituted_command,ptr_sub);
@@ -13633,7 +13639,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               } else std::strcpy(command_code_text.data(),substituted_command.data());
               for (char *ptrs = command_code_text, *ptrd = ptrs; *ptrs || (bool)(*ptrd = 0);
                    ++ptrs)
-                if (*ptrs==1) do ++ptrs; while (*ptrs!=' '); else *(ptrd++) = *ptrs;
+                if (*ptrs==1) { do ++ptrs; while (*ptrs && *ptrs!=' '); if (!*ptrs) { *ptrd = 0; break; } } else *(ptrd++) = *ptrs;
               debug("Expand command line for command '%s' to: '%s'.",command_name,command_code_text.data());
             }
 
