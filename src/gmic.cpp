@@ -2751,9 +2751,27 @@ gmic::gmic(const gmic &gmic_instance):gmic_new_attr {
 }
 
 gmic &gmic::assign(const gmic &gmic_instance) {
-  CImgList<gmic_pixel_type> images;
-  CImgList<char> image_names;
-  _gmic(0,images,image_names,0,false,0,0);
+  if (this==&gmic_instance) return *this;
+  cimg_exception_mode = cimg::exception_mode();
+  cimg::exception_mode(0);
+  delete[] commands;
+  commands = new CImgList<char>[gmic_comslots];
+  delete[] command_names;
+  command_names = new CImgList<char>[gmic_comslots];
+  delete[] command_has_arguments;
+  command_has_arguments = new CImgList<char>[gmic_comslots];
+  delete[] _variables;
+  _variables = new CImgList<char>[gmic_varslots];
+  delete[] _variable_names;
+  _variable_names = new CImgList<char>[gmic_varslots];
+  delete[] _variable_lengths;
+  _variable_lengths = new CImg<unsigned int>[gmic_varslots];
+  delete[] variables;
+  variables = new CImgList<char>*[gmic_varslots];
+  delete[] variable_names;
+  variable_names = new CImgList<char>*[gmic_varslots];
+  delete[] variable_lengths;
+  variable_lengths = new CImg<unsigned int>*[gmic_varslots];
   cimg::mutex(23);
   for (unsigned int i = 0; i<gmic_comslots; ++i) {
     commands[i].assign(gmic_instance.commands[i],true);
@@ -2779,7 +2797,17 @@ gmic &gmic::assign(const gmic &gmic_instance) {
     }
   }
   cimg::mutex(30,0);
+  cimg_forX(display_windows,l) delete &gmic_display_window(l);
+  if (is_display_available) {
+    display_windows.assign(gmic_winslots);
+    cimg_forX(display_windows,l) display_windows[l] = new CImgDisplay;
+  } else display_windows.assign();
   callstack.assign(gmic_instance.callstack);
+  dowhiles.assign(); nb_dowhiles = 0;
+  fordones.assign(); nb_fordones = 0;
+  foreachdones.assign(); nb_foreachdones = 0;
+  repeatdones.assign(); nb_repeatdones = 0;
+  nb_remaining_fr = 0;
   command_files.assign(gmic_instance.command_files,true);
   light3d.assign(gmic_instance.light3d);
   status.assign(gmic_instance.status);
@@ -2788,14 +2816,19 @@ gmic &gmic::assign(const gmic &gmic_instance) {
   light3d_x = gmic_instance.light3d_x;
   light3d_y = gmic_instance.light3d_y;
   light3d_z = gmic_instance.light3d_z;
+  network_timeout = gmic_instance.network_timeout;
   cimg_pragma_openmp(atomic write)
   _progress = 0;
   progress = &_progress;
+  allow_main_ = gmic_instance.allow_main_;
   is_change = gmic_instance.is_change;
   is_debug = gmic_instance.is_debug;
+  is_debug_info = gmic_instance.is_debug_info;
+  is_running = false;
   is_start = false;
   is_quit = false;
   is_return = false;
+  is_lbrace_command = false;
   verbosity = gmic_instance.verbosity;
   _is_abort = gmic_instance._is_abort;
   is_abort = gmic_instance.is_abort;
@@ -2803,6 +2836,7 @@ gmic &gmic::assign(const gmic &gmic_instance) {
   nb_carriages_default = gmic_instance.nb_carriages_default;
   nb_carriages_stdout = gmic_instance.nb_carriages_stdout;
   reference_time = gmic_instance.reference_time;
+  starting_command_line = gmic_instance.starting_command_line;
   return *this;
 }
 
