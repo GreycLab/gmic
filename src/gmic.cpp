@@ -4181,7 +4181,7 @@ gmic& gmic::_gmic(const char *const command_line,
   }
 
   if (is_display_available) {
-    cimg_forX(display_windows,l) delete &display_windows[l];
+    cimg_forX(display_windows,l) delete &gmic_display_window(l);
     display_windows.assign(gmic_winslots);
     cimg_forX(display_windows,l) display_windows[l] = new CImgDisplay;
   } else display_windows.assign();
