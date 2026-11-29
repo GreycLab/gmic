@@ -2400,7 +2400,8 @@ double gmic::mp_run(char *const str, void *const p_mp, const T& pixel_type) {
   try {
     p_gmic_instance->_run(p_gmic_instance->command_line_to_CImgList(gmic::strreplace_fw(str)),nposition,
                           images,image_names,
-                          parent_images,parent_image_names,variable_sizes,0,0,command_selection,false);
+                          parent_images,parent_image_names,is_parallel_run?0:variable_sizes,
+                          0,0,command_selection,false);
   } catch (gmic_exception &e) {
     CImg<char>::string(e.what()).move_to(is_error);
   } catch (...) {
