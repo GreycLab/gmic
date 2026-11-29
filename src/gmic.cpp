@@ -14557,7 +14557,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                         else gmic_load_raw("uint64",cimg_uint64)
                           else gmic_load_raw("int64",cimg_int64)
                             else gmic_load_raw("float32",cimg_float32)
-                              else gmic_load_raw("double64",cimg_float64)
+                              else gmic_load_raw("float64",cimg_float64)
                                 else error(true,0,0,
                                            "Command 'input': Raw file '%s', "
                                            "invalid pixel type '%s' specified.\n",
