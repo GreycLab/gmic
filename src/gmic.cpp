@@ -2384,6 +2384,10 @@ double gmic::mp_run(char *const str, void *const p_mp, const T& pixel_type) {
                           parent_images,parent_image_names,variable_sizes,0,0,command_selection,false);
   } catch (gmic_exception &e) {
     CImg<char>::string(e.what()).move_to(is_error);
+  } catch (...) {
+    p_gmic_instance->callstack.remove();
+    if (is_parallel_run) delete p_gmic_instance;
+    throw;
   }
   if (!is_error && mp.is_pixelwise_evaluation && imglist_data && imglist_data!=mp.imglist._data)
     CImg<char>::string("Running pipeline has re-allocated the image list.").move_to(is_error);
