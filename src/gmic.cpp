@@ -8700,8 +8700,19 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               if (is_very_verbose) print(0,"Enter 'onfail' block.");
               try {
                 _run(command_line,++position,g_list,g_list_c,
-                     parent_images,parent_image_names,variable_sizes,is_noarg,0,0,false);
+                     images,image_names,variable_sizes,is_noarg,0,command_selection,false);
               } catch (gmic_exception &e2) {
+                nb_levels = 1 + nb_remaining_fr;
+                for (; nb_levels && position<command_line.size(); ++position) {
+                  it = command_line[position];
+                  if (*it==1)
+                    is_debug_info|=get_debug_info(command_line[position].data(),next_debug_line,next_debug_filename);
+                  else {
+                    _is_get = *it=='+';
+                    it+=(_is_get || *it=='-');
+                    gmic_if_flr ++nb_levels; gmic_elif_flr --nb_levels;
+                  }
+                }
                 cimg::swap(exception._command,e2._command);
                 cimg::swap(exception._message,e2._message);
               }
