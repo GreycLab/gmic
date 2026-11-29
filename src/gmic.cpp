@@ -4439,8 +4439,9 @@ CImg<char> gmic::substitute_item(const char *const source,
             }
           }
           inbraces.assign(ptr_beg,l_inbraces + 1).back() = 0;
-          substitute_item(inbraces,images,image_names,parent_images,parent_image_names,variable_sizes,
-                          command_selection,false).move_to(inbraces);
+          if (std::strpbrk(inbraces,"{$"))
+            substitute_item(inbraces,images,image_names,parent_images,parent_image_names,variable_sizes,
+                            command_selection,false).move_to(inbraces);
           strreplace_fw(inbraces);
         }
         nsource+=l_inbraces + 2 + (delimiter?2:0);
@@ -4850,8 +4851,9 @@ CImg<char> gmic::substitute_item(const char *const source,
         l_inbraces = (int)(ptr_end - ptr_beg - 1);
         if (l_inbraces>0) {
           inbraces.assign(ptr_beg,l_inbraces + 1).back() = 0;
-          substitute_item(inbraces,images,image_names,parent_images,parent_image_names,variable_sizes,
-                          command_selection,false).move_to(inbraces);
+          if (std::strpbrk(inbraces,"{$"))
+            substitute_item(inbraces,images,image_names,parent_images,parent_image_names,variable_sizes,
+                            command_selection,false).move_to(inbraces);
         }
         is_braces = true;
       }
