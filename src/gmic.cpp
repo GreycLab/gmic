@@ -4451,7 +4451,7 @@ CImg<char> gmic::substitute_item(const char *const source,
         if (p) { CImg<char>::append_string_to(*(nsource++),substituted_items,ptr_sub); continue; }
         l_inbraces = (int)(ptr_end - ptr_beg - 1);
         if (l_inbraces>0) {
-          if ((*ptr_beg!='`' || ptr_beg[1]!='`') && *ptr_beg!='/' &&
+          if (*ptr_beg!=':' && *ptr_beg!='/' &&
               l_inbraces>2 && ptr_beg[l_inbraces - 2]==':') {
             const char del = ptr_beg[l_inbraces - 1];
             if (del==',' || del==';' || del=='/' || del=='^' || del==' ') {
