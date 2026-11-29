@@ -5470,16 +5470,19 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             else { *s_selection = '-'; s_selection[1] = '1'; s_selection[2] = 0; err = 3; sep1 = ']'; }
           }
         } else if (*ps=='[') { // Detect generic selection
-          if (selsiz<_item._width) { // Expand size for getting a possibly large selection string
-            _s_selection.assign(_item.width());
-            s_selection = _s_selection.data();
-            *s_selection = 0;
-          }
           const char *pe = ++ps;
           while (*pe && *pe!=']') ++pe;
-          const unsigned int l_sel = (unsigned int)std::min((int)(pe - ps),_s_selection.width() - 1);
-          std::memcpy(s_selection,ps,l_sel); s_selection[l_sel] = 0;
-          err = 3;
+          if (*pe!=']' || pe[1]) is_command = false;
+          else {
+            if (selsiz<_item._width) { // Expand size for getting a possibly large selection string
+              _s_selection.assign(_item.width());
+              s_selection = _s_selection.data();
+              *s_selection = 0;
+            }
+            const unsigned int l_sel = (unsigned int)std::min((int)(pe - ps),_s_selection.width() - 1);
+            std::memcpy(s_selection,ps,l_sel); s_selection[l_sel] = 0;
+            err = 3;
+          }
         }
 
         // Parse selection string.
@@ -5501,7 +5504,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             selection2cimg(s_selection,parent_images.size(),parent_image_names,command).move_to(selection);
           else
             selection2cimg(s_selection,images.size(),image_names,command).move_to(selection);
-        } else { *command = *s_selection = 0; hash_custom = ind_custom = ~0U; }
+        } else { id_builtin_command = 0; *command = *s_selection = 0; hash_custom = ind_custom = ~0U; }
       } else { *command = *s_selection = 0; hash_custom = ind_custom = ~0U; }
 
       position = position_argument;
