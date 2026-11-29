@@ -3737,7 +3737,9 @@ gmic& gmic::add_commands(const char *const data_commands, const char *const comm
   if (!data_commands || !*data_commands) return *this;
   cimg::mutex(23);
   try {
-    CImg<char> s_body(256*1024), s_line(256*1024), s_name(257), debug_info(32);
+    unsigned int max_len = 0;
+    while (max_len<256U*1024U - 1U && data_commands[max_len]) ++max_len;
+    CImg<char> s_body(max_len + 1), s_line(max_len + 1), s_name(257), debug_info(32);
     unsigned int line_number = 0, hash = ~0U, pos = ~0U;
     bool is_last_slash = false, _is_last_slash = false, is_newline = false;
     int l_debug_info = 0;
@@ -3778,11 +3780,11 @@ gmic& gmic::add_commands(const char *const data_commands, const char *const comm
         }
 
       // Remove redundant trailing spaces.
-      char *linee = s_line.data() + std::strlen(s_line) - 1;
-      while (linee>=s_line && is_blank(*linee)) --linee;
-      *(linee + 1) = 0;
       char *lines = s_line; while (is_blank(*lines)) ++lines; // Remove useless leading spaces
       if (!*lines) continue; // Empty line
+      char *linee = lines + std::strlen(lines) - 1;
+      while (linee>lines && is_blank(*linee)) --linee;
+      *(linee + 1) = 0;
 
       // Check if last character is a '\'...
       _is_last_slash = false;
