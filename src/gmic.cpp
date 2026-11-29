@@ -12265,7 +12265,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               (!*argy || (err = sscanf_lfcc(argy,&y,&sepy,&end))==1 || (err==2 && (sepy=='%' || sepy=='~')))) {
             if (*argz) {
               err = sscanf_lfcc(argz,&(value=-1),&sep,&end);
-              is_custom_font = !((err=1 || (err==2 && sep=='%')) && value>=0 && cimg::type<double>::is_finite(value));
+              is_custom_font = !((err==1 || (err==2 && sep=='%')) && value>=0 && cimg::type<double>::is_finite(value));
               if (is_custom_font && value!=-1) arg_error(builtin_command);
             } else is_custom_font = false;
 
