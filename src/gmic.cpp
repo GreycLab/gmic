@@ -6007,12 +6007,10 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   is_gaussian?"gaussian":"quasi-gaussian");
             if (sep=='%') sigma = -sigma;
             if (*argx) {
-              g_img.assign(4,1,1,1,(T)0);
-              for (const char *s = argx; *s; ++s) g_img[*s>='x'?*s - 'x':3]+=(T)sigma;
-              cimg_forY(selection,l) gmic_apply(gmic_blur((float)g_img[0],(float)g_img[1],
-                                                          (float)g_img[2],(float)g_img[3],
+              float sigmas[4] = { 0, 0, 0, 0 };
+              for (const char *s = argx; *s; ++s) sigmas[*s>='x'?*s - 'x':3]+=(float)sigma;
+              cimg_forY(selection,l) gmic_apply(gmic_blur(sigmas[0],sigmas[1],sigmas[2],sigmas[3],
                                                           boundary,(bool)is_gaussian),true);
-              g_img.assign();
             } else cimg_forY(selection,l) gmic_apply(blur((float)sigma,boundary,(bool)is_gaussian),true);
           } else arg_error(builtin_command);
           is_change = true;
@@ -6062,12 +6060,10 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   nb_iter,nb_iter!=1?"s":"");
             if (sep=='%') sigma = -sigma;
             if (*argx) {
-              g_img.assign(4,1,1,1,(T)0);
-              for (const char *s = argx; *s; ++s) g_img[*s>='x'?*s - 'x':3]+=(T)sigma;
-              cimg_forY(selection,l) gmic_apply(gmic_blur_box((float)g_img[0],(float)g_img[1],
-                                                              (float)g_img[2],(float)g_img[3],
+              float sigmas[4] = { 0, 0, 0, 0 };
+              for (const char *s = argx; *s; ++s) sigmas[*s>='x'?*s - 'x':3]+=(float)sigma;
+              cimg_forY(selection,l) gmic_apply(gmic_blur_box(sigmas[0],sigmas[1],sigmas[2],sigmas[3],
                                                               order,boundary,nb_iter),true);
-              g_img.assign();
             } else cimg_forY(selection,l) gmic_apply(gmic_blur_box((float)sigma,order,boundary,nb_iter),true);
           } else arg_error(builtin_command);
           is_change = true;
