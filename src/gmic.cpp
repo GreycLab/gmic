@@ -4600,7 +4600,7 @@ CImg<char> gmic::substitute_item(const char *const source,
         // Image feature.
         if (!is_substituted) {
           const char *feature = inbraces;
-          if (l_inbraces<=2) ind = images.width() - 1; // Single-char case
+          if (inbraces.width()<=3) ind = images.width() - 1; // Single-char case
           else if (cimg_sscanf(inbraces,"%d%c",&ind,&(sep = 0))==2 && sep==',') {
             if (ind<0) ind+=images.width();
             if (ind<0 || ind>=images.width()) {
