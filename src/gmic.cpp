@@ -6524,13 +6524,19 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   boundary==0?"dirichlet":boundary==1?"neumann":boundary==2?"periodic":"mirror");
             cimg_forY(selection,l) {
               CImg<T> &img = images[selection[l]];
-              const int
-                x0 = (int)cimg::round(sep0=='%'?a0*(img.width() - 1)/100:a0),
-                x1 = (int)cimg::round(sep1=='%'?a1*(img.width() - 1)/100:a1);
-              if (img) { gmic_apply(crop(x0,x1,boundary),false); }
-              else error(true,0,0,
-                         "Command 'crop': Cannot crop empty image [%d] (with arguments '%s').",
-                         selection[l],gmic_argument_text());
+              if (img) {
+                const int
+                  x0 = (int)cimg::round(sep0=='%'?a0*(img.width() - 1)/100:a0),
+                  x1 = (int)cimg::round(sep1=='%'?a1*(img.width() - 1)/100:a1);
+                gmic_apply(crop(x0,x1,boundary),false);
+              } else {
+                const int
+                  x0 = sep0=='%'?0:(int)cimg::round(a0),
+                  x1 = sep1=='%'?0:(int)cimg::round(a1),
+                  nx0 = x0<x1?x0:x1, nx1 = x0^x1^nx0;
+                CImg<T> res(1U + (unsigned int)nx1 - (unsigned int)nx0,1,1,1,(T)0);
+                gmic_apply(replace(res),false);
+              }
             }
           } else if ((((boundary=0,nbc)==3 && cimg_sscanf(argument,"%63[0-9.eE%+-],%63[0-9.eE%+-],"
                                                           "%63[0-9.eE%+-],%63[0-9.eE%+-]%c",
@@ -6554,15 +6560,25 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   boundary==0?"dirichlet":boundary==1?"neumann":boundary==2?"periodic":"mirror");
             cimg_forY(selection,l) {
               CImg<T> &img = images[selection[l]];
-              const int
-                x0 = (int)cimg::round(sep0=='%'?a0*(img.width() - 1)/100:a0),
-                y0 = (int)cimg::round(sep1=='%'?a1*(img.height() - 1)/100:a1),
-                x1 = (int)cimg::round(sep2=='%'?a2*(img.width() - 1)/100:a2),
-                y1 = (int)cimg::round(sep3=='%'?a3*(img.height() - 1)/100:a3);
-              if (img) { gmic_apply(crop(x0,y0,x1,y1,boundary),false); }
-              else error(true,0,0,
-                         "Command 'crop': Cannot crop empty image [%d] (with arguments '%s').",
-                         selection[l],gmic_argument_text());
+              if (img) {
+                const int
+                  x0 = (int)cimg::round(sep0=='%'?a0*(img.width() - 1)/100:a0),
+                  y0 = (int)cimg::round(sep1=='%'?a1*(img.height() - 1)/100:a1),
+                  x1 = (int)cimg::round(sep2=='%'?a2*(img.width() - 1)/100:a2),
+                  y1 = (int)cimg::round(sep3=='%'?a3*(img.height() - 1)/100:a3);
+                gmic_apply(crop(x0,y0,x1,y1,boundary),false);
+              } else {
+                const int
+                  x0 = sep0=='%'?0:(int)cimg::round(a0),
+                  y0 = sep1=='%'?0:(int)cimg::round(a1),
+                  x1 = sep2=='%'?0:(int)cimg::round(a2),
+                  y1 = sep3=='%'?0:(int)cimg::round(a3),
+                  nx0 = x0<x1?x0:x1, nx1 = x0^x1^nx0,
+                  ny0 = y0<y1?y0:y1, ny1 = y0^y1^ny0;
+                CImg<T> res(1U + (unsigned int)nx1 - (unsigned int)nx0,
+                            1U + (unsigned int)ny1 - (unsigned int)ny0,1,1,(T)0);
+                gmic_apply(replace(res),false);
+              }
             }
           } else if ((((boundary=0,nbc)==5 && cimg_sscanf(argument,"%63[0-9.eE%+-],%63[0-9.eE%+-],%63[0-9.eE%+-],"
                                                           "%63[0-9.eE%+-],%63[0-9.eE%+-],%63[0-9.eE%+-]%c",
@@ -6589,17 +6605,31 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   boundary==0?"dirichlet":boundary==1?"neumann":boundary==2?"periodic":"mirror");
             cimg_forY(selection,l) {
               CImg<T> &img = images[selection[l]];
-              const int
-                x0 = (int)cimg::round(sep0=='%'?a0*(img.width() - 1)/100:a0),
-                y0 = (int)cimg::round(sep1=='%'?a1*(img.height() - 1)/100:a1),
-                z0 = (int)cimg::round(sep2=='%'?a2*(img.depth() - 1)/100:a2),
-                x1 = (int)cimg::round(sep3=='%'?a3*(img.width() - 1)/100:a3),
-                y1 = (int)cimg::round(sep4=='%'?a4*(img.height() - 1)/100:a4),
-                z1 = (int)cimg::round(sep5=='%'?a5*(img.depth() - 1)/100:a5);
-              if (img) { gmic_apply(crop(x0,y0,z0,x1,y1,z1,boundary),false); }
-              else error(true,0,0,
-                         "Command 'crop': Cannot crop empty image [%d] (with arguments '%s').",
-                         selection[l],gmic_argument_text());
+              if (img) {
+                const int
+                  x0 = (int)cimg::round(sep0=='%'?a0*(img.width() - 1)/100:a0),
+                  y0 = (int)cimg::round(sep1=='%'?a1*(img.height() - 1)/100:a1),
+                  z0 = (int)cimg::round(sep2=='%'?a2*(img.depth() - 1)/100:a2),
+                  x1 = (int)cimg::round(sep3=='%'?a3*(img.width() - 1)/100:a3),
+                  y1 = (int)cimg::round(sep4=='%'?a4*(img.height() - 1)/100:a4),
+                  z1 = (int)cimg::round(sep5=='%'?a5*(img.depth() - 1)/100:a5);
+                gmic_apply(crop(x0,y0,z0,x1,y1,z1,boundary),false);
+              } else {
+                const int
+                  x0 = sep0=='%'?0:(int)cimg::round(a0),
+                  y0 = sep1=='%'?0:(int)cimg::round(a1),
+                  z0 = sep2=='%'?0:(int)cimg::round(a2),
+                  x1 = sep3=='%'?0:(int)cimg::round(a3),
+                  y1 = sep4=='%'?0:(int)cimg::round(a4),
+                  z1 = sep5=='%'?0:(int)cimg::round(a5),
+                  nx0 = x0<x1?x0:x1, nx1 = x0^x1^nx0,
+                  ny0 = y0<y1?y0:y1, ny1 = y0^y1^ny0,
+                  nz0 = z0<z1?z0:z1, nz1 = z0^z1^nz0;
+                CImg<T> res(1U + (unsigned int)nx1 - (unsigned int)nx0,
+                            1U + (unsigned int)ny1 - (unsigned int)ny0,
+                            1U + (unsigned int)nz1 - (unsigned int)nz0,1,(T)0);
+                gmic_apply(replace(res),false);
+              }
             }
           } else if ((((boundary=0,nbc)==7 && cimg_sscanf(argument,"%63[0-9.eE%+-],%63[0-9.eE%+-],%63[0-9.eE%+-],"
                                                           "%63[0-9.eE%+-],%63[0-9.eE%+-],%63[0-9.eE%+-],"
@@ -6633,19 +6663,37 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   boundary==0?"dirichlet":boundary==1?"neumann":boundary==2?"periodic":"mirror");
             cimg_forY(selection,l) {
               CImg<T> &img = images[selection[l]];
-              const int
-                x0 = (int)cimg::round(sep0=='%'?a0*(img.width() - 1)/100:a0),
-                y0 = (int)cimg::round(sep1=='%'?a1*(img.height() - 1)/100:a1),
-                z0 = (int)cimg::round(sep2=='%'?a2*(img.depth() - 1)/100:a2),
-                v0 = (int)cimg::round(sep3=='%'?a3*(img.spectrum() - 1)/100:a3),
-                x1 = (int)cimg::round(sep4=='%'?a4*(img.width() - 1)/100:a4),
-                y1 = (int)cimg::round(sep5=='%'?a5*(img.height() - 1)/100:a5),
-                z1 = (int)cimg::round(sep6=='%'?a6*(img.depth() - 1)/100:a6),
-                v1 = (int)cimg::round(sep7=='%'?a7*(img.spectrum() - 1)/100:a7);
-              if (img) { gmic_apply(crop(x0,y0,z0,v0,x1,y1,z1,v1,boundary),false); }
-              else error(true,0,0,
-                         "Command 'crop': Cannot crop empty image [%d] (with arguments '%s').",
-                         selection[l],gmic_argument_text());
+              if (img) {
+                const int
+                  x0 = (int)cimg::round(sep0=='%'?a0*(img.width() - 1)/100:a0),
+                  y0 = (int)cimg::round(sep1=='%'?a1*(img.height() - 1)/100:a1),
+                  z0 = (int)cimg::round(sep2=='%'?a2*(img.depth() - 1)/100:a2),
+                  v0 = (int)cimg::round(sep3=='%'?a3*(img.spectrum() - 1)/100:a3),
+                  x1 = (int)cimg::round(sep4=='%'?a4*(img.width() - 1)/100:a4),
+                  y1 = (int)cimg::round(sep5=='%'?a5*(img.height() - 1)/100:a5),
+                  z1 = (int)cimg::round(sep6=='%'?a6*(img.depth() - 1)/100:a6),
+                  v1 = (int)cimg::round(sep7=='%'?a7*(img.spectrum() - 1)/100:a7);
+                gmic_apply(crop(x0,y0,z0,v0,x1,y1,z1,v1,boundary),false);
+              } else {
+                const int
+                  x0 = sep0=='%'?0:(int)cimg::round(a0),
+                  y0 = sep1=='%'?0:(int)cimg::round(a1),
+                  z0 = sep2=='%'?0:(int)cimg::round(a2),
+                  v0 = sep3=='%'?0:(int)cimg::round(a3),
+                  x1 = sep4=='%'?0:(int)cimg::round(a4),
+                  y1 = sep5=='%'?0:(int)cimg::round(a5),
+                  z1 = sep6=='%'?0:(int)cimg::round(a6),
+                  v1 = sep7=='%'?0:(int)cimg::round(a7),
+                  nx0 = x0<x1?x0:x1, nx1 = x0^x1^nx0,
+                  ny0 = y0<y1?y0:y1, ny1 = y0^y1^ny0,
+                  nz0 = z0<z1?z0:z1, nz1 = z0^z1^nz0,
+                  nv0 = v0<v1?v0:v1, nv1 = v0^v1^nv0;
+                CImg<T> res(1U + (unsigned int)nx1 - (unsigned int)nx0,
+                            1U + (unsigned int)ny1 - (unsigned int)ny0,
+                            1U + (unsigned int)nz1 - (unsigned int)nz0,
+                            1U + (unsigned int)nv1 - (unsigned int)nv0,(T)0);
+                gmic_apply(replace(res),false);
+              }
             }
           } else arg_error(builtin_command);
           is_change = true;
