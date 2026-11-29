@@ -234,58 +234,58 @@ int main(int argc, char **argv) {
     }
     gmic_instance.run(commands_line.data(),images,image_names);
   } catch (gmic_exception &e) {
-
     int error_code = 0;
     bool is_error_code = false;
 
     const char
       *const it1 = gmic_instance.status?std::strstr(gmic_instance.status,"***"):"",
       *const it2 = it1?std::strstr(it1 + 3,"***"):0;
+
     if (it2) {
       if (std::sscanf(it2,"*** %d%c",&error_code,&sep)!=1) error_code = -1;
       else is_error_code = true;
     }
+
     if (!is_error_code) {
 
       // Something went wrong during the pipeline execution.
-      if (gmic_instance.verbosity>0) {
+      if (gmic_instance.verbosity<=0) {
         std::fprintf(cimg::output(),"\n[gmic] %s%s%s%s",
                      cimg::t_red(),cimg::t_bold(),
                      e.what(),cimg::t_normal());
         std::fflush(cimg::output());
-
-        if (*e.command() && std::strcmp(e.command(),"check")) {
-          std::fprintf(cimg::output(),"\n[gmic] Command '%s%s%s' has the following description:\n",
-                       cimg::t_red(),e.command(),cimg::t_normal());
-          std::fflush(cimg::output());
-          CImgList<gmic_pixel_type> images;
-          CImgList<char> image_names;
-          images.insert(gmic::stdlib);
-          CImg<char>::string("stdlib").move_to(image_names);
-          CImg<char> tmp_line((unsigned int)(2*std::strlen(filename_update.data()) +
-                                             2*std::strlen(filename_user) +
-                                             std::strlen(e.command()) + 256));
-          cimg_snprintf(tmp_line,tmp_line.width(),
-                        "l[] { i raw:\"%s\",uint8 m \"%s\" onfail rm } "
-                        "l[] { i raw:\"%s\",uint8 m \"%s\" onfail rm } "
-                        "cli_start , "
-                        "l[] { $_path_commands foreach { i raw:{n},uint8 rm[0] } onfail rm } "
-                        "rv help \"%s\"",
-                        filename_update.data(),filename_update.data(),
-                        filename_user,filename_user,
-                        e.command());
-          try {
-            gmic(tmp_line,images,image_names);
-          } catch (...) { // Fallback in case the overloaded version of 'help' crashed
-            cimg_snprintf(tmp_line,tmp_line.width(),"help \"%s\"",e.command());
-            images.assign().insert(gmic::stdlib);
-            image_names.assign();
-            gmic(tmp_line,images,image_names);
-          }
-        } else {
-          std::fprintf(cimg::output(),"\n\n");
-          std::fflush(cimg::output());
+      }
+      if (*e.command() && std::strcmp(e.command(),"check")) {
+        std::fprintf(cimg::output(),"\n[gmic] Command '%s%s%s' has the following description:\n",
+                     cimg::t_red(),e.command(),cimg::t_normal());
+        std::fflush(cimg::output());
+        CImgList<gmic_pixel_type> images;
+        CImgList<char> image_names;
+        images.insert(gmic::stdlib);
+        CImg<char>::string("stdlib").move_to(image_names);
+        CImg<char> tmp_line((unsigned int)(2*std::strlen(filename_update.data()) +
+                                           2*std::strlen(filename_user) +
+                                           std::strlen(e.command()) + 256));
+        cimg_snprintf(tmp_line,tmp_line.width(),
+                      "l[] { i raw:\"%s\",uint8 m \"%s\" onfail rm } "
+                      "l[] { i raw:\"%s\",uint8 m \"%s\" onfail rm } "
+                      "cli_start , "
+                      "l[] { $_path_commands foreach { i raw:{n},uint8 rm[0] } onfail rm } "
+                      "rv help \"%s\"",
+                      filename_update.data(),filename_update.data(),
+                      filename_user,filename_user,
+                      e.command());
+        try {
+          gmic(tmp_line,images,image_names);
+        } catch (...) { // Fallback in case the overloaded version of 'help' crashed
+          cimg_snprintf(tmp_line,tmp_line.width(),"help \"%s\"",e.command());
+          images.assign().insert(gmic::stdlib);
+          image_names.assign();
+          gmic(tmp_line,images,image_names);
         }
+      } else {
+        std::fprintf(cimg::output(),"\n\n");
+        std::fflush(cimg::output());
       }
     }
     return error_code;
