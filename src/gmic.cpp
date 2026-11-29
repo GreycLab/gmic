@@ -198,11 +198,11 @@ CImg<T>& append_string_to(CImg<T>& str, T* &ptrd) const {
       mlen = str._width + len + 1, // Minimal required size
       nlen = len<=str._width/2?std::max(2*str._width,mlen):mlen;
     CImg<T> tmp(nlen);
-    std::memcpy(tmp,str,(ptrd - str._data)*sizeof(T));
+    if (ptrd>str._data) std::memcpy(tmp,str,(ptrd - str._data)*sizeof(T));
     ptrd = tmp._data + (ptrd - str._data);
     tmp.move_to(str);
   }
-  std::memcpy(ptrd,_data,len*sizeof(T));
+  if (len) std::memcpy(ptrd,_data,len*sizeof(T));
   ptrd+=len;
   *ptrd = 0;
   return str;
@@ -217,7 +217,7 @@ static CImg<T>& append_string_to(const char c, CImg<T>& str, T* &ptrd) {
       mlen = str._width + len + 1, // Minimal required size
       nlen = std::max(2*str._width,mlen);
     CImg<T> tmp(nlen);
-    std::memcpy(tmp,str,(ptrd - str._data)*sizeof(T));
+    if (ptrd>str._data) std::memcpy(tmp,str,(ptrd - str._data)*sizeof(T));
     ptrd = tmp._data + (ptrd - str._data);
     tmp.move_to(str);
   }
@@ -234,7 +234,7 @@ static CImg<T>& append_string_to(const char *const src, const unsigned int len, 
       mlen = str._width + len + 1, // Minimal required size
       nlen = len<=str._width/2?std::max(2*str._width,mlen):mlen;
     CImg<T> tmp(nlen);
-    std::memcpy(tmp,str,(ptrd - str._data)*sizeof(T));
+    if (ptrd>str._data) std::memcpy(tmp,str,(ptrd - str._data)*sizeof(T));
     ptrd = tmp._data + (ptrd - str._data);
     tmp.move_to(str);
   }
