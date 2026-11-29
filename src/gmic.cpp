@@ -226,6 +226,25 @@ static CImg<T>& append_string_to(const char c, CImg<T>& str, T* &ptrd) {
   return str;
 }
 
+// Append C-string slice 'src' of length 'len' to target string 'str'.
+// 'ptrd' is an updated pointer to the null terminator of 'str'.
+static CImg<T>& append_string_to(const char *const src, const unsigned int len, CImg<T>& str, T* &ptrd) {
+  if (ptrd + len>=str.end()) {
+    const unsigned int
+      mlen = str._width + len + 1, // Minimal required size
+      nlen = len<=str._width/2?std::max(2*str._width,mlen):mlen;
+    CImg<T> tmp(nlen);
+    std::memcpy(tmp,str,(ptrd - str._data)*sizeof(T));
+    ptrd = tmp._data + (ptrd - str._data);
+    tmp.move_to(str);
+  }
+  if (sizeof(T)==1U) { if (len) std::memcpy(ptrd,src,len); }
+  else for (unsigned int k = 0; k<len; ++k) ptrd[k] = (T)src[k];
+  ptrd+=len;
+  *ptrd = 0;
+  return str;
+}
+
 // Returns a copy-marked version of an image name.
 // This method does not have an 'in-place' version, as it is always preferable to call the new instance version.
 // This method is only called for type 'T = char'.
@@ -4391,7 +4410,7 @@ CImg<char> gmic::substitute_item(const char *const source,
       // If not starting with '{', '.' or '$'.
       const char *const nsource0 = nsource;
       do { ++nsource; } while (*nsource && *nsource!='{' && *nsource!='$' && *nsource!=dot);
-      CImg<char>(nsource0,(unsigned int)(nsource - nsource0),1,1,1,true).append_string_to(substituted_items,ptr_sub);
+      CImg<char>::append_string_to(nsource0,(unsigned int)(nsource - nsource0),substituted_items,ptr_sub);
     } else { // '{...}', '...' or '${...}' expression found
       bool is_2dollars = false, is_braces = false, is_substituted = false;
       int ind = 0, l_inbraces = 0;
@@ -6270,12 +6289,12 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               verbosity = o_verbosity;
               o_status.move_to(status);
             }
+            if (*argx) std::remove(argx);
             if (!file)
               error(true,0,0,
                     "Command 'command': Unable to load custom command file '%s' "
                     "from network.",
                     gmic_argument_text() + offset_argument_text);
-            std::remove(argx);
           } else { // Import commands from a string
             if (!is_debug_arg) add_debug_info = false;
             print(0,"Import custom commands from expression '%s'%s",
@@ -10886,8 +10905,8 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                     cimg::strellipsize(name,64,false),e_ptr?e_ptr + 2:e.what());
             }
           }
-          const unsigned int nb = value<=0?0U:
-            cimg::type<double>::is_inf(value)?~0U:(unsigned int)value;
+          const unsigned int nb = !(value>0)?0U: // Also handle NaN
+            value>=(double)~0U?~0U:(unsigned int)value;
           ++position;
 
           if (!nb) {
@@ -13408,9 +13427,8 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 const char *const nsource0 = nsource;
                 nsource = std::strchr(nsource0,'$');
                 if (!nsource) nsource = command_code_back;
-                CImg<char>(nsource0,(unsigned int)(nsource - nsource0),1,1,1,true).
-                  append_string_to(substituted_command,ptr_sub);
-
+                CImg<char>::append_string_to(nsource0,(unsigned int)(nsource - nsource0),
+                                             substituted_command,ptr_sub);
               } else { // '$' expression found
                 inbraces.assign(1,1,1,1,0);
                 int iind = 0, iind1 = 0, l_inbraces = 0;
@@ -13651,11 +13669,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 _run(ncommand_line,nposition,g_list,g_list_c,images,image_names,
                      run_sharedvar_command?variable_sizes:nvariable_sizes,&_is_noarg,
                      argument,&selection,false);
-                ++verbosity;
               } catch (gmic_exception &e) {
                 cimg::swap(exception._command,e._command);
                 cimg::swap(exception._message,e._message);
               }
+              ++verbosity;
 
               g_list.move_to(images,~0U);
               cimglist_for(g_list_c,l) g_list_c[l].get_copymark().move_to(g_list_c[l]);
@@ -13690,11 +13708,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 _run(ncommand_line,nposition,g_list,g_list_c,images,image_names,
                      run_sharedvar_command?variable_sizes:nvariable_sizes,&_is_noarg,
                      argument,&selection,false);
-                ++verbosity;
               } catch (gmic_exception &e) {
                 cimg::swap(exception._command,e._command);
                 cimg::swap(exception._message,e._message);
               }
+              ++verbosity;
               if (run_main_) { --verbosity; run_main_ = false; }
 
               const unsigned int nb = std::min((unsigned int)selection.height(),g_list.size());
@@ -14333,595 +14351,603 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           file_type = *uext?0:cimg::ftype(file,0);
           cimg::fclose(file);
         }
-        if (!is_stdin && file && _siz==0) { // Empty file -> Insert an empty image
-          g_list.assign(1);
-          _filename0.move_to(g_list_c);
-        } else if (!std::strcmp("off",uext) || (file_type && !std::strcmp(file_type,"off"))) {
-
-          // 3D object .off file.
-          print(0,"Input 3D object '%s' at position%s",
-                filename0,_gmic_selection.data());
-
-          if (*options)
-            error(true,0,0,
-                  "Command 'input': File '%s', format does not take any input options (options '%s' specified).",
-                  filename0,options.data());
-
-          CImg<float>::get_load_off(primitives,g_list_f,filename).move_to(vertices);
-          const CImg<float> opacities(1,primitives.size(),1,1,1);
-          vertices.object3dtoCImg3d(primitives,g_list_f,opacities,false).move_to(g_list);
-          primitives.assign();
-          g_list_f.assign();
-          _filename0.move_to(g_list_c);
-        } else if (!std::strcmp(uext,"cimg") && *options) {
-
-          // Part of a .cimg file (non-compressed).
-          double
-            n0 = -1, x0 = -1, y0 = -1, z0 = -1, c0 = -1,
-            n1 = -1, x1 = -1, y1 = -1, z1 = -1, c1 = -1;
-          if ((cimg_sscanf(options,"%lf,%lf%c",
-                           &n0,&n1,&end)==2 ||
-               cimg_sscanf(options,"%lf,%lf,%lf,%lf%c",
-                           &n0,&n1,&x0,&x1,&end)==4 ||
-               cimg_sscanf(options,"%lf,%lf,%lf,%lf,%lf,%lf%c",
-                           &n0,&n1,&x0,&y0,&x1,&y1,&end)==6 ||
-               cimg_sscanf(options,"%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf%c",
-                           &n0,&n1,&x0,&y0,&z0,&x1,&y1,&z1,&end)==8 ||
-               cimg_sscanf(options,"%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf%c",
-                           &n0,&n1,&x0,&y0,&z0,&c0,&x1,&y1,&z1,&c1,&end)==10) &&
-              (n0==-1 || n0>=0) && (n1==-1 || n1>=0) &&
-              (x0==-1 || x0>=0) && (x1==-1 || x1>=0) &&
-              (y0==-1 || y0>=0) && (y1==-1 || y1>=0) &&
-              (z0==-1 || z0>=0) && (z1==-1 || z1>=0) &&
-              (c0==-1 || c0>=0) && (c1==-1 || c1>=0)) {
-            n0 = cimg::round(n0); n1 = cimg::round(n1); x0 = cimg::round(x0); x1 = cimg::round(x1);
-            y0 = cimg::round(y0); y1 = cimg::round(y1); z0 = cimg::round(z0); z1 = cimg::round(z1);
-            c0 = cimg::round(c0); c1 = cimg::round(c1);
-            if (c0==-1 && c1==-1) {
-              if (z0==-1 && z1==-1) {
-                if (y0==-1 && y1==-1) {
-                  if (x0==-1 && x1==-1) {
-                    print(0,"Input crop [%d] -> [%d] of file '%s' at position%s",
-                          (int)n0,(int)n1,
-                          filename0,_gmic_selection.data());
-                    g_list.load_cimg(filename,
-                                     (unsigned int)n0,(unsigned int)n1,
-                                     0U,0U,0U,0U,~0U,~0U,~0U,~0U);
-                  } else {
-                    print(0,"Input crop [%d](%d) -> [%d](%d) of file '%s' at position%s",
-                          (int)n0,(int)x0,(int)n1,(int)x1,
-                          filename0,_gmic_selection.data());
-                    g_list.load_cimg(filename,
-                                     (unsigned int)n0,(unsigned int)n1,
-                                     (unsigned int)x0,0U,0U,0U,
-                                     (unsigned int)x1,~0U,~0U,~0U);
-                  }
-                } else {
-                  print(0,"Input crop [%d](%d,%d) -> [%d](%d,%d) of file '%s' at position%s",
-                        (int)n0,(int)n1,(int)x0,(int)y0,(int)x1,(int)y1,
-                        filename0,_gmic_selection.data());
-                  g_list.load_cimg(filename,
-                                   (unsigned int)n0,(unsigned int)n1,
-                                   (unsigned int)x0,(unsigned int)y0,0U,0U,
-                                   (unsigned int)x1,(unsigned int)y1,~0U,~0U);
-                }
-              } else {
-                print(0,"Input crop [%d](%d,%d,%d) -> [%d](%d,%d,%d) of file '%s' "
-                      "at position%s",
-                      (int)n0,(int)n1,(int)x0,(int)y0,(int)z0,(int)x1,(int)y1,(int)z1,
-                      filename0,_gmic_selection.data());
-                g_list.load_cimg(filename,
-                                 (unsigned int)n0,(unsigned int)n1,
-                                 (unsigned int)x0,(unsigned int)y0,(unsigned int)z0,0U,
-                                 (unsigned int)x1,(unsigned int)y1,(unsigned int)z1,~0U);
-              }
-            } else {
-              print(0,"Input crop [%d](%d,%d,%d,%d) -> [%d](%d,%d,%d,%d) of file '%s' "
-                    "at position%s",
-                    (int)n0,(int)n1,
-                    (int)x0,(int)y0,(int)z0,(int)c0,
-                    (int)x1,(int)y1,(int)z1,(int)c1,
-                    filename0,_gmic_selection.data());
-              g_list.load_cimg(filename,
-                               (unsigned int)n0,(unsigned int)n1,
-                               (unsigned int)x0,(unsigned int)y0,
-                               (unsigned int)z0,(unsigned int)c0,
-                               (unsigned int)x1,(unsigned int)y1,
-                               (unsigned int)z1,(unsigned int)c1);
-            }
-
-            if (g_list) {
-              _filename0.move_to(g_list_c);
-              if (g_list.size()>1) {
-                g_list_c.insert(g_list.size() - 1);
-                for (unsigned int i = 1; i<g_list_c.size(); ++i)
-                  g_list_c[i - 1].get_copymark().move_to(g_list_c[i]);
-              }
-            }
-          } else
-            error(true,0,0,
-                  "Command 'input': .cimg file '%s', invalid file options '%s'.",
-                  filename0,options.data());
-
-        } else if (!std::strcmp(uext,"gmz")) {
-          print(0,"Input file '%s' at position%s",
-                filename0,
-                _gmic_selection.data());
-          g_list.load_cimg(filename);
-          bool is_gmz = false;
-          const CImg<char> back = g_list?CImg<char>(g_list.back()):CImg<char>::empty();
-          if (back.width()==1 && back.height()>=4 && back.depth()==1 && back.spectrum()==1 &&
-              back[0]=='G' && back[1]=='M' && back[2]=='Z' && !back[3]) {
-            const unsigned int pend = (unsigned int)back.size();
-            for (unsigned int p = 4; p<pend; ) { // Retrieve list of image names
-              unsigned int np = p;
-              while (np<back._height && back[np]) ++np;
-              if (np<back._height) CImg<char>(back.data(p),1,++np - p,1,1,true).move_to(g_list_c);
-              p = np;
-            }
-            if (g_list_c.size()==g_list.size()-1) {
-              is_gmz = true;
-              cimglist_for(g_list_c,l) g_list_c[l].unroll('x');
-              g_list.remove();
-            }
-          }
-          if (!is_gmz)
-            error(true,0,0,"Command 'input': File '%s' is not in .gmz format (magic number not found).",
-                  filename0);
-          if (g_list.size()!=g_list_c.size())
-            error(true,0,0,"Command 'input': File '%s' is not in .gmz format "
-                  "(numbers of images and names do not match).",
-                  filename0);
-
-        } else if (!std::strcmp(uext,"cimg") || !std::strcmp(uext,"cimgz")) {
-          print(0,"Input file '%s' at position%s",
-                filename0,
-                _gmic_selection.data());
-          g_list.load_cimg(filename);
-          if (g_list) {
+        try {
+          if (!is_stdin && file && _siz==0) { // Empty file -> Insert an empty image
+            g_list.assign(1);
             _filename0.move_to(g_list_c);
-            if (g_list.size()>1) {
-              g_list_c.insert(g_list.size() - 1);
-              for (unsigned int i = 1; i<g_list_c.size(); ++i)
-                g_list_c[i - 1].get_copymark().move_to(g_list_c[i]);
-            }
-          }
+          } else if (!std::strcmp("off",uext) || (file_type && !std::strcmp(file_type,"off"))) {
 
-        } else if (!std::strcmp(uext,"avi") ||
-                   !std::strcmp(uext,"mov") ||
-                   !std::strcmp(uext,"asf") ||
-                   !std::strcmp(uext,"divx") ||
-                   !std::strcmp(uext,"flv") ||
-                   !std::strcmp(uext,"mpg") ||
-                   !std::strcmp(uext,"m1v") ||
-                   !std::strcmp(uext,"m2v") ||
-                   !std::strcmp(uext,"m4v") ||
-                   !std::strcmp(uext,"mjp") ||
-                   !std::strcmp(uext,"mp4") ||
-                   !std::strcmp(uext,"mkv") ||
-                   !std::strcmp(uext,"mpe") ||
-                   !std::strcmp(uext,"movie") ||
-                   !std::strcmp(uext,"ogm") ||
-                   !std::strcmp(uext,"ogg") ||
-                   !std::strcmp(uext,"qt") ||
-                   !std::strcmp(uext,"rm") ||
-                   !std::strcmp(uext,"vob") ||
-                   !std::strcmp(uext,"webm") ||
-                   !std::strcmp(uext,"wmv") ||
-                   !std::strcmp(uext,"xvid") ||
-                   !std::strcmp(uext,"mpeg")) {
+            // 3D object .off file.
+            print(0,"Input 3D object '%s' at position%s",
+                  filename0,_gmic_selection.data());
 
-          // Image sequence file.
-          double first_frame = 0, last_frame = -1, step = 1;
-          if ((cimg_sscanf(options,"%lf,%lf%c",&first_frame,&last_frame,&end)==2 ||
-              cimg_sscanf(options,"%lf,%lf,%lf%c",&first_frame,&last_frame,&step,&end)==3) &&
-              first_frame>=0 && (last_frame>=first_frame || last_frame==-1) && step>=0) {
-
-            // Read several frames.
-            step = cimg::round(step);
-            const unsigned int
-              _first_frame = (unsigned int)first_frame,
-              _last_frame = last_frame>=0?(unsigned int)last_frame:~0U;
-            if (_last_frame!=~0U)
-              print(0,"Input frames %u...%u:%g of file '%s' at position%s",
-                    _first_frame,_last_frame,step,
-                    filename0,
-                    _gmic_selection.data());
-            else
-              print(0,"Input frames %u...(last):%g of file '%s' at position%s",
-                    _first_frame,step,
-                    filename0,
-                    _gmic_selection.data());
-
-            g_list.load_video(filename,_first_frame,_last_frame,(unsigned int)step);
-          } else if (sscanf_lfc(options,&first_frame,&end)==1 &&
-                     first_frame>=0) {
-            // Read a single frame.
-            const unsigned int _first_frame = (unsigned int)first_frame;
-            print(0,"Input frame %u of file '%s' at position%s",
-                  _first_frame,filename0,
-                  _gmic_selection.data());
-            g_list.load_video(filename,_first_frame,_first_frame);
-          } else if (!*options) {
-            // Read all frames.
-            print(0,"Input all frames of file '%s' at position%s",
-                  filename0,
-                  _gmic_selection.data());
-            g_list.load_video(filename);
-          } else
-            error(true,0,0,
-                  "Command 'input': Video file '%s', invalid file options '%s'.",
-                  filename0,options.data());
-          if (g_list) {
-            g_list_c.assign(g_list.size());
-            _filename0.move_to(g_list_c[0]);
-            if (g_list.size()>1)
-              for (unsigned int i = 1; i<g_list.size(); ++i)
-                g_list_c[i - 1].get_copymark().move_to(g_list_c[i]);
-          }
-        } else if (!std::strcmp(uext,"raw")) {
-
-          // Raw file.
-          dx = 0; dy = dz = dc = 1;
-          cimg_uint64 offset = 0;
-          *argx = 0;
-          if (!*options ||
-              sscanf_lfc(options,&dx,&end)==1 ||
-              cimg_sscanf(options,"%lf,%lf%c",&dx,&dy,&end)==2 ||
-              cimg_sscanf(options,"%lf,%lf,%lf%c",&dx,&dy,&dz,&end)==3 ||
-              cimg_sscanf(options,"%lf,%lf,%lf,%lf%c",&dx,&dy,&dz,&dc,&end)==4 ||
-              cimg_sscanf(options,"%lf,%lf,%lf,%lf," cimg_fuint64 "%c",&dx,&dy,&dz,&dc,&offset,&end)==5 ||
-              cimg_sscanf(options,"%255[a-z123468]%c",gmic_use_argx,&end)==1 ||
-              cimg_sscanf(options,"%255[a-z123468],%lf%c",argx,&dx,&end)==2 ||
-              cimg_sscanf(options,"%255[a-z123468],%lf,%lf%c",argx,&dx,&dy,&end)==3 ||
-              cimg_sscanf(options,"%255[a-z123468],%lf,%lf,%lf%c",argx,&dx,&dy,&dz,&end)==4 ||
-              cimg_sscanf(options,"%255[a-z123468],%lf,%lf,%lf,%lf%c",argx,&dx,&dy,&dz,&dc,&end)==5 ||
-              cimg_sscanf(options,"%255[a-z123468],%lf,%lf,%lf,%lf," cimg_fuint64 "%c",argx,&dx,&dy,&dz,&dc,&offset,
-                          &end)==6) {
-            const char *const stype = *argx?argx:cimg::type<T>::string();
-            dx = cimg::round(dx);
-            dy = cimg::round(dy);
-            dz = cimg::round(dz);
-            dc = cimg::round(dc);
-            if (dx<0 || dy<=0 || dz<=0 || dc<=0)
-              error(true,0,0,
-                    "Command 'input': Raw file '%s', invalid specified "
-                    "dimensions %gx%gx%gx%g.",
-                    filename0,dx,dy,dz,dc);
-
-            if (offset)
-              print(0,"Input raw file '%s' (offset: %lu) with type '%s' at position%s",
-                    filename0,offset,stype,
-                    _gmic_selection.data());
-            else
-              print(0,"Input raw file '%s' with type '%s' at position%s",
-                    filename0,stype,
-                    _gmic_selection.data());
-
-#define gmic_load_raw(svalue_type,value_type) \
-            if (!cimg::strcasecmp(stype,svalue_type)) \
-              CImg<value_type>::get_load_raw(filename, \
-                                             (unsigned int)dx,(unsigned int)dy, \
-                                             (unsigned int)dz,(unsigned int)dc,false,false,\
-                                             (cimg_ulong)offset).move_to(g_list);
-            gmic_load_raw("bool",bool)
-            else gmic_load_raw("uint8",cimg_uint8)
-              else gmic_load_raw("int8",cimg_int8)
-                else gmic_load_raw("uint16",cimg_uint16)
-                  else gmic_load_raw("int16",cimg_int16)
-                    else gmic_load_raw("uint32",cimg_uint32)
-                      else gmic_load_raw("int32",cimg_int32)
-                        else gmic_load_raw("uint64",cimg_uint64)
-                          else gmic_load_raw("int64",cimg_int64)
-                            else gmic_load_raw("float32",cimg_float32)
-                              else gmic_load_raw("float64",cimg_float64)
-                                else error(true,0,0,
-                                           "Command 'input': Raw file '%s', "
-                                           "invalid pixel type '%s' specified.\n",
-                                           filename0,stype);
-            _filename0.move_to(g_list_c);
-          } else
-            error(true,0,0,
-                  "Command 'input': Raw file '%s', invalid file options '%s'.",
-                  filename0,options.data());
-        } else if (!std::strcmp(uext,"yuv")) {
-
-          // YUV file.
-          double first_frame = 0, last_frame = 0, step = 1, ch = 444;
-          dx = 0; dy = 1;
-          if ((err = cimg_sscanf(options,"%lf,%lf,%lf,%lf,%lf,%lf",
-                                 &dx,&dy,&ch,&first_frame,&last_frame,&step))>=1) {
-            dx = cimg::round(dx);
-            dy = cimg::round(dy);
-            const unsigned int ich = (unsigned int)cimg::round(ch);
-            if (dx<=0 || dy<=0)
-              error(true,0,0,
-                    "Command 'input': YUV file '%s', specified dimensions (%g,%g) are invalid.",
-                    filename0,dx,dy);
-            if (ich!=420 && ich!=422 && ich!=444)
-              error(true,0,0,
-                    "Command 'input': YUV file '%s', specified chroma subsampling %g is invalid.",
-                    filename0,ch);
-            first_frame = cimg::round(first_frame);
-            if (err>4) { // Load multiple frames
-              last_frame = cimg::round(last_frame);
-              step = cimg::round(step);
-              print(0,"Input frames %g...%g:%g of YUV-%u:%u:%u file '%s' at position%s",
-                    first_frame,last_frame,step,
-                    ich/100,(ich/10)%10,ich%10,
-                    filename0,
-                    _gmic_selection.data());
-              g_list.load_yuv(filename,(unsigned int)dx,(unsigned int)dy,ich,
-                              (unsigned int)first_frame,(unsigned int)last_frame,
-                              (unsigned int)step);
-            } else if (err==4) { // Load a single frame
-              print(0,"Input frames %g of YUV-%u:%u:%u file '%s' at position%s",
-                    first_frame,
-                    ich/100,(ich/10)%10,ich%10,
-                    filename0,
-                    _gmic_selection.data());
-              g_list.load_yuv(filename,(unsigned int)dx,(unsigned int)dy,ich,
-                              (unsigned int)first_frame,(unsigned int)first_frame);
-            } else { // Load all frames
-              print(0,"Input all frames of YUV-%u:%u:%u file '%s' at position%s",
-                    ich/100,(ich/10)%10,ich%10,
-                    filename0,
-                    _gmic_selection.data());
-              g_list.load_yuv(filename,(unsigned int)dx,(unsigned int)dy,(unsigned int)ch);
-            }
-            if (g_list) {
-              _filename0.move_to(g_list_c);
-              if (g_list.size()>1) {
-                g_list_c.insert(g_list.size() - 1);
-                for (unsigned int i = 1; i<g_list_c.size(); ++i)
-                  g_list_c[i - 1].get_copymark().move_to(g_list_c[i]);
-              }
-            }
-          } else
-            error(true,0,0,
-                  "Command 'input': YUV file '%s', invalid or missing file options '%s'.",
-                  filename0,options.data());
-
-        } else if (!std::strcmp(uext,"tif") || !std::strcmp(uext,"tiff") ||
-                   (file_type && !std::strcmp(file_type,"tif"))) {
-
-          // TIFF file.
-          double first_frame = 0, last_frame = 0, step = 1;
-          unsigned int bits_per_value = 0;
-#ifdef cimg_use_tiff
-          static const TIFFErrorHandler default_handler = TIFFSetWarningHandler(0);
-          if (is_very_verbose) TIFFSetWarningHandler(default_handler);
-          else TIFFSetWarningHandler(0);
-#endif // #ifdef cimg_use_tiff
-          if ((err = cimg_sscanf(options,"%lf,%lf,%lf",&first_frame,&last_frame,&step))>0) {
-            first_frame = cimg::round(first_frame);
-            if (err>1) { // Load multiple frames
-              last_frame = cimg::round(last_frame);
-              step = cimg::round(step);
-              print(0,"Input frames %g...%g:%g of TIFF file '%s' at position%s",
-                    first_frame,last_frame,step,
-                    filename0,
-                    _gmic_selection.data());
-              g_list.load_tiff(filename,(unsigned int)first_frame,(unsigned int)last_frame,
-                               (unsigned int)step,&bits_per_value);
-            } else if (err==1) { // Load a single frame
-              print(0,"Input frames %g of TIFF file '%s' at position%s",
-                    first_frame,
-                    filename0,
-                    _gmic_selection.data());
-              g_list.load_tiff(filename,(unsigned int)first_frame,(unsigned int)first_frame,1,&bits_per_value);
-            }
-          } else { // Load all frames
-            if (*options) error(true,0,0,
-                                "Command 'input': TIFF file '%s', "
-                                "invalid file options '%s'.",
-                                filename0,options.data());
-            print(0,"Input all frames of TIFF file '%s' at position%s",
-                  filename0,
-                  _gmic_selection.data());
-            g_list.load_tiff(filename,0,~0U,1,&bits_per_value);
-          }
-          if (g_list) {
-            _filename0.move_to(g_list_c);
-            if (g_list.size()>1) {
-              g_list_c.insert(g_list.size() - 1);
-              for (unsigned int i = 1; i<g_list_c.size(); ++i)
-                g_list_c[i - 1].get_copymark().move_to(g_list_c[i]);
-            }
-          }
-          cimg_snprintf(gmic_use_argx,256,"%d",bits_per_value);
-          CImg<char>::string(argx).move_to(status);
-
-        } else if (!std::strcmp(uext,"png")) {
-          unsigned int bits_per_value = 0;
-          print(0,"Input file '%s' at position%s",
-                filename0,
-                _gmic_selection.data());
-
-          CImg<T>::get_load_png(filename,&bits_per_value).move_to(g_list);
-          _filename0.move_to(g_list_c);
-          cimg_snprintf(gmic_use_argx,256,"%d",bits_per_value);
-          CImg<char>::string(argx).move_to(status);
-
-        } else if (!std::strcmp(uext,"pdf")) {
-          double resolution = 400;
-          if (!*options || sscanf_lfc(options,&resolution,&end)==1) {
-            const unsigned int _resolution = (int)cimg::round(std::max(resolution,20.0));
-            print(0,"Input file '%s' at position%s, with resolution %u",
-                  filename0,_gmic_selection.data(),_resolution);
-            _filename0.move_to(g_list_c);
-            CImg<T>::get_load_pdf_external(filename,_resolution).move_to(g_list);
-          } else
-            error(true,0,0,
-                  "Command 'input': File '%s', "
-                  "invalid file options '%s'.",
-                  filename0,options.data());
-
-        } else if ((allow_main_ && !*uext) || !std::strcmp(uext,"gmic")) {
-
-          // G'MIC command file.
-          const bool add_debug_info = (*options!='0');
-          print(0,"Input custom command file '%s'%s",
-                filename0,!add_debug_info?" without debug info":"");
-          unsigned int count_new = 0, count_replaced = 0;
-          std::FILE *const gfile = cimg::fopen(filename,"rb");
-
-          bool is_main_ = false, is_add_error = false;
-          status.move_to(o_status); // Save status because 'add_commands' can change it, with error()
-          int o_verbosity = verbosity;
-          const bool o_is_debug = is_debug;
-          verbosity = 0;
-          is_debug = false;
-          try {
-            add_commands(gfile,filename,o_is_debug,&count_new,&count_replaced,
-                         allow_main_ && callstack.size()==1 && !is_command_input?&is_main_:0);
-          } catch (...) {
-            is_add_error = true; is_main_ = false;
-          }
-          is_debug = o_is_debug;
-          verbosity = o_verbosity;
-          o_status.move_to(status);
-          cimg::fclose(gfile);
-          if (is_add_error) {
-            if (is_network_file)
-              error(true,0,0,
-                    "Command 'input': Unable to load custom command file '%s' from network.",
-                    filename0);
-            else
-              error(true,0,0,
-                    "Command 'input': File '%s' is not recognized as a custom command file.",
-                    filename0);
-          }
-          if (is_verbose) {
-            unsigned int count_total = 0;
-            for (unsigned int l = 0; l<gmic_comslots; ++l) count_total+=commands[l].size();
-            cimg::mutex(29);
-            if (count_new && count_replaced)
-              std::fprintf(cimg::output()," (%u new, %u replaced, total: %u).",
-                           count_new,count_replaced,count_total);
-            else if (count_new)
-              std::fprintf(cimg::output()," (%u new, total: %u).",
-                           count_new,count_total);
-            else
-              std::fprintf(cimg::output()," (%u replaced, total: %u).",
-                           count_replaced,count_total);
-            std::fflush(cimg::output());
-            cimg::mutex(29,0);
-          }
-          if (is_main_) { // Tell parser to run '_main_' in next iteration
-            verbosity++;
-            --position;
-            run_main_ = true;
-          }
-          continue;
-
-        } else { // Other file types
-
-          // Check if a custom command handling requested file format exists.
-          gmic_use_formula;
-          cimg_snprintf(formula,_formula.width(),"+input_%s",uext.data());
-          hash = hashcode(formula,false);
-          if (search_sorted(formula,command_names[hash],command_names[hash].size(),pattern)) { // Command found
-            cimg_snprintf(formula,_formula.width(),"+input_%s[] \"%s\"%s%s",uext.data(),filename0,
-                          *options?",":"",options.data());
-            const CImgList<char> ncommand_line = command_line_to_CImgList(formula);
-            unsigned int nposition = 0;
-            CImg<char>::string("").move_to(callstack); // Anonymous scope
-            _run(ncommand_line,nposition,g_list,g_list_c,images,image_names,variable_sizes,0,0,0,false);
-            callstack.remove();
-
-          } else { // Not found -> Try generic image loader
-
-            print(0,"Input file '%s' at position%s",
-                  filename0,
-                  _gmic_selection.data());
             if (*options)
               error(true,0,0,
                     "Command 'input': File '%s', format does not take any input options (options '%s' specified).",
                     filename0,options.data());
 
-            try {
-              try {
-                g_list.load(filename);
-              } catch (CImgIOException&) {
-                if (is_network_file)
-                  error(true,0,0,
-                        "Command 'input': Unable to load image file '%s' from network.",
-                        filename0);
-                else throw;
+            CImg<float>::get_load_off(primitives,g_list_f,filename).move_to(vertices);
+            const CImg<float> opacities(1,primitives.size(),1,1,1);
+            vertices.object3dtoCImg3d(primitives,g_list_f,opacities,false).move_to(g_list);
+            primitives.assign();
+            g_list_f.assign();
+            _filename0.move_to(g_list_c);
+          } else if (!std::strcmp(uext,"cimg") && *options) {
+
+            // Part of a .cimg file (non-compressed).
+            double
+              n0 = -1, x0 = -1, y0 = -1, z0 = -1, c0 = -1,
+              n1 = -1, x1 = -1, y1 = -1, z1 = -1, c1 = -1;
+            if ((cimg_sscanf(options,"%lf,%lf%c",
+                             &n0,&n1,&end)==2 ||
+                 cimg_sscanf(options,"%lf,%lf,%lf,%lf%c",
+                             &n0,&n1,&x0,&x1,&end)==4 ||
+                 cimg_sscanf(options,"%lf,%lf,%lf,%lf,%lf,%lf%c",
+                             &n0,&n1,&x0,&y0,&x1,&y1,&end)==6 ||
+                 cimg_sscanf(options,"%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf%c",
+                             &n0,&n1,&x0,&y0,&z0,&x1,&y1,&z1,&end)==8 ||
+                 cimg_sscanf(options,"%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf%c",
+                             &n0,&n1,&x0,&y0,&z0,&c0,&x1,&y1,&z1,&c1,&end)==10) &&
+                (n0==-1 || n0>=0) && (n1==-1 || n1>=0) &&
+                (x0==-1 || x0>=0) && (x1==-1 || x1>=0) &&
+                (y0==-1 || y0>=0) && (y1==-1 || y1>=0) &&
+                (z0==-1 || z0>=0) && (z1==-1 || z1>=0) &&
+                (c0==-1 || c0>=0) && (c1==-1 || c1>=0)) {
+              n0 = cimg::round(n0); n1 = cimg::round(n1); x0 = cimg::round(x0); x1 = cimg::round(x1);
+              y0 = cimg::round(y0); y1 = cimg::round(y1); z0 = cimg::round(z0); z1 = cimg::round(z1);
+              c0 = cimg::round(c0); c1 = cimg::round(c1);
+              if (c0==-1 && c1==-1) {
+                if (z0==-1 && z1==-1) {
+                  if (y0==-1 && y1==-1) {
+                    if (x0==-1 && x1==-1) {
+                      print(0,"Input crop [%d] -> [%d] of file '%s' at position%s",
+                            (int)n0,(int)n1,
+                            filename0,_gmic_selection.data());
+                      g_list.load_cimg(filename,
+                                       (unsigned int)n0,(unsigned int)n1,
+                                       0U,0U,0U,0U,~0U,~0U,~0U,~0U);
+                    } else {
+                      print(0,"Input crop [%d](%d) -> [%d](%d) of file '%s' at position%s",
+                            (int)n0,(int)x0,(int)n1,(int)x1,
+                            filename0,_gmic_selection.data());
+                      g_list.load_cimg(filename,
+                                       (unsigned int)n0,(unsigned int)n1,
+                                       (unsigned int)x0,0U,0U,0U,
+                                       (unsigned int)x1,~0U,~0U,~0U);
+                    }
+                  } else {
+                    print(0,"Input crop [%d](%d,%d) -> [%d](%d,%d) of file '%s' at position%s",
+                          (int)n0,(int)n1,(int)x0,(int)y0,(int)x1,(int)y1,
+                          filename0,_gmic_selection.data());
+                    g_list.load_cimg(filename,
+                                     (unsigned int)n0,(unsigned int)n1,
+                                     (unsigned int)x0,(unsigned int)y0,0U,0U,
+                                     (unsigned int)x1,(unsigned int)y1,~0U,~0U);
+                  }
+                } else {
+                  print(0,"Input crop [%d](%d,%d,%d) -> [%d](%d,%d,%d) of file '%s' "
+                        "at position%s",
+                        (int)n0,(int)n1,(int)x0,(int)y0,(int)z0,(int)x1,(int)y1,(int)z1,
+                        filename0,_gmic_selection.data());
+                  g_list.load_cimg(filename,
+                                   (unsigned int)n0,(unsigned int)n1,
+                                   (unsigned int)x0,(unsigned int)y0,(unsigned int)z0,0U,
+                                   (unsigned int)x1,(unsigned int)y1,(unsigned int)z1,~0U);
+                }
+              } else {
+                print(0,"Input crop [%d](%d,%d,%d,%d) -> [%d](%d,%d,%d,%d) of file '%s' "
+                      "at position%s",
+                      (int)n0,(int)n1,
+                      (int)x0,(int)y0,(int)z0,(int)c0,
+                      (int)x1,(int)y1,(int)z1,(int)c1,
+                      filename0,_gmic_selection.data());
+                g_list.load_cimg(filename,
+                                 (unsigned int)n0,(unsigned int)n1,
+                                 (unsigned int)x0,(unsigned int)y0,
+                                 (unsigned int)z0,(unsigned int)c0,
+                                 (unsigned int)x1,(unsigned int)y1,
+                                 (unsigned int)z1,(unsigned int)c1);
               }
 
-              // If .gmz file without extension, process images names anyway.
-              bool is_gmz = false;
-              const CImg<char> back = g_list?CImg<char>(g_list.back()):CImg<char>::empty();
-              if (back.width()==1 && back.height()>=4 && back.depth()==1 && back.spectrum()==1 &&
-                  back[0]=='G' && back[1]=='M' && back[2]=='Z' && !back[3]) {
-                g_list_c.assign();
-                const unsigned int pend = (unsigned int)back.size();
-                for (unsigned int p = 4; p<pend; ) { // Retrieve list of image names
-                  unsigned int np = p;
-                  while (np<back._height && back[np]) ++np;
-                  if (np<back._height) CImg<char>(back.data(p),1,++np - p,1,1,true).move_to(g_list_c);
-                  p = np;
-                }
-                if (g_list_c) {
-                  is_gmz = true;
-                  cimglist_for(g_list_c,l) g_list_c[l].unroll('x');
-                  g_list.remove();
-                }
-              }
-
-              if (g_list && !is_gmz) {
-                g_list_c.insert(_filename0);
+              if (g_list) {
+                _filename0.move_to(g_list_c);
                 if (g_list.size()>1) {
                   g_list_c.insert(g_list.size() - 1);
                   for (unsigned int i = 1; i<g_list_c.size(); ++i)
                     g_list_c[i - 1].get_copymark().move_to(g_list_c[i]);
                 }
               }
-            } catch (CImgException&) {
-              std::FILE *efile = 0;
-              if (!(efile = cimg::std_fopen(filename,"r"))) {
-                if (is_command_input || std::strchr(filename,'.')!=0)
-                  error(true,0,0,
-                        "Command 'input': Unknown filename '%s'.",
-                        gmic_argument_text());
-                else {
-                  const char *misspelled = 0;
-                  const int len = (int)std::strlen(filename);
-                  int dmin = 3;
-                  if (callstack.size()<2 && len>1) {
-                    CImg<char>::string(filename).move_to(name);
-                    const unsigned int foff = (*name=='+' || *name=='-');
-                    char *const posb = std::strchr(name,'[');
-                    if (posb) *posb = 0; // Discard selection from the command name
-                    // Look for a built-in command.
-                    for (unsigned int l = 0; l<sizeof(builtin_command_names)/sizeof(char*); ++l) {
-                      const char *const c = builtin_command_names[l];
-                      if (c) {
-                        const int d = levenshtein(c,name.data() + foff);
-                        if (d<dmin) { dmin = d; misspelled = builtin_command_names[l]; }
-                      }
-                    }
-                    // Look for a custom command.
-                    for (unsigned int i = 0; i<gmic_comslots; ++i)
-                      cimglist_for(command_names[i],l) {
-                        const char *const c = command_names[i][l].data();
-                        const int d = levenshtein(c + (*c=='+'?1:0),name.data() + foff);
-                        if (d<dmin) { dmin = d; misspelled = command_names[i][l].data(); }
-                      }
-                  }
-                  if (misspelled && dmin<=len/2)
-                    error(true,0,0,
-                          "Unknown command or filename '%s'; did you mean '%s'?",
-                          gmic_argument_text(),misspelled + (*misspelled=='+'?1:0));
-                  else error(true,0,0,
-                             "Unknown command or filename '%s'.",
-                             gmic_argument_text());
+            } else
+              error(true,0,0,
+                    "Command 'input': .cimg file '%s', invalid file options '%s'.",
+                    filename0,options.data());
+
+          } else if (!std::strcmp(uext,"gmz")) {
+            print(0,"Input file '%s' at position%s",
+                  filename0,
+                  _gmic_selection.data());
+            g_list.load_cimg(filename);
+            bool is_gmz = false;
+            const CImg<char> back = g_list?CImg<char>(g_list.back()):CImg<char>::empty();
+            if (back.width()==1 && back.height()>=4 && back.depth()==1 && back.spectrum()==1 &&
+                back[0]=='G' && back[1]=='M' && back[2]=='Z' && !back[3]) {
+              const unsigned int pend = (unsigned int)back.size();
+              for (unsigned int p = 4; p<pend; ) { // Retrieve list of image names
+                unsigned int np = p;
+                while (np<back._height && back[np]) ++np;
+                if (np<back._height) CImg<char>(back.data(p),1,++np - p,1,1,true).move_to(g_list_c);
+                p = np;
+              }
+              if (g_list_c.size()==g_list.size()-1) {
+                is_gmz = true;
+                cimglist_for(g_list_c,l) g_list_c[l].unroll('x');
+                g_list.remove();
+              }
+            }
+            if (!is_gmz)
+              error(true,0,0,"Command 'input': File '%s' is not in .gmz format (magic number not found).",
+                    filename0);
+            if (g_list.size()!=g_list_c.size())
+              error(true,0,0,"Command 'input': File '%s' is not in .gmz format "
+                    "(numbers of images and names do not match).",
+                    filename0);
+
+          } else if (!std::strcmp(uext,"cimg") || !std::strcmp(uext,"cimgz")) {
+            print(0,"Input file '%s' at position%s",
+                  filename0,
+                  _gmic_selection.data());
+            g_list.load_cimg(filename);
+            if (g_list) {
+              _filename0.move_to(g_list_c);
+              if (g_list.size()>1) {
+                g_list_c.insert(g_list.size() - 1);
+                for (unsigned int i = 1; i<g_list_c.size(); ++i)
+                  g_list_c[i - 1].get_copymark().move_to(g_list_c[i]);
+              }
+            }
+
+          } else if (!std::strcmp(uext,"avi") ||
+                     !std::strcmp(uext,"mov") ||
+                     !std::strcmp(uext,"asf") ||
+                     !std::strcmp(uext,"divx") ||
+                     !std::strcmp(uext,"flv") ||
+                     !std::strcmp(uext,"mpg") ||
+                     !std::strcmp(uext,"m1v") ||
+                     !std::strcmp(uext,"m2v") ||
+                     !std::strcmp(uext,"m4v") ||
+                     !std::strcmp(uext,"mjp") ||
+                     !std::strcmp(uext,"mp4") ||
+                     !std::strcmp(uext,"mkv") ||
+                     !std::strcmp(uext,"mpe") ||
+                     !std::strcmp(uext,"movie") ||
+                     !std::strcmp(uext,"ogm") ||
+                     !std::strcmp(uext,"ogg") ||
+                     !std::strcmp(uext,"qt") ||
+                     !std::strcmp(uext,"rm") ||
+                     !std::strcmp(uext,"vob") ||
+                     !std::strcmp(uext,"webm") ||
+                     !std::strcmp(uext,"wmv") ||
+                     !std::strcmp(uext,"xvid") ||
+                     !std::strcmp(uext,"mpeg")) {
+
+            // Image sequence file.
+            double first_frame = 0, last_frame = -1, step = 1;
+            if ((cimg_sscanf(options,"%lf,%lf%c",&first_frame,&last_frame,&end)==2 ||
+                 cimg_sscanf(options,"%lf,%lf,%lf%c",&first_frame,&last_frame,&step,&end)==3) &&
+                first_frame>=0 && (last_frame>=first_frame || last_frame==-1) && step>=0) {
+
+              // Read several frames.
+              step = cimg::round(step);
+              const unsigned int
+                _first_frame = (unsigned int)first_frame,
+                _last_frame = last_frame>=0?(unsigned int)last_frame:~0U;
+              if (_last_frame!=~0U)
+                print(0,"Input frames %u...%u:%g of file '%s' at position%s",
+                      _first_frame,_last_frame,step,
+                      filename0,
+                      _gmic_selection.data());
+              else
+                print(0,"Input frames %u...(last):%g of file '%s' at position%s",
+                      _first_frame,step,
+                      filename0,
+                      _gmic_selection.data());
+
+              g_list.load_video(filename,_first_frame,_last_frame,(unsigned int)step);
+            } else if (sscanf_lfc(options,&first_frame,&end)==1 &&
+                       first_frame>=0) {
+              // Read a single frame.
+              const unsigned int _first_frame = (unsigned int)first_frame;
+              print(0,"Input frame %u of file '%s' at position%s",
+                    _first_frame,filename0,
+                    _gmic_selection.data());
+              g_list.load_video(filename,_first_frame,_first_frame);
+            } else if (!*options) {
+              // Read all frames.
+              print(0,"Input all frames of file '%s' at position%s",
+                    filename0,
+                    _gmic_selection.data());
+              g_list.load_video(filename);
+            } else
+              error(true,0,0,
+                    "Command 'input': Video file '%s', invalid file options '%s'.",
+                    filename0,options.data());
+            if (g_list) {
+              g_list_c.assign(g_list.size());
+              _filename0.move_to(g_list_c[0]);
+              if (g_list.size()>1)
+                for (unsigned int i = 1; i<g_list.size(); ++i)
+                  g_list_c[i - 1].get_copymark().move_to(g_list_c[i]);
+            }
+          } else if (!std::strcmp(uext,"raw")) {
+
+            // Raw file.
+            dx = 0; dy = dz = dc = 1;
+            cimg_uint64 offset = 0;
+            *argx = 0;
+            if (!*options ||
+                sscanf_lfc(options,&dx,&end)==1 ||
+                cimg_sscanf(options,"%lf,%lf%c",&dx,&dy,&end)==2 ||
+                cimg_sscanf(options,"%lf,%lf,%lf%c",&dx,&dy,&dz,&end)==3 ||
+                cimg_sscanf(options,"%lf,%lf,%lf,%lf%c",&dx,&dy,&dz,&dc,&end)==4 ||
+                cimg_sscanf(options,"%lf,%lf,%lf,%lf," cimg_fuint64 "%c",&dx,&dy,&dz,&dc,&offset,&end)==5 ||
+                cimg_sscanf(options,"%255[a-z123468]%c",gmic_use_argx,&end)==1 ||
+                cimg_sscanf(options,"%255[a-z123468],%lf%c",argx,&dx,&end)==2 ||
+                cimg_sscanf(options,"%255[a-z123468],%lf,%lf%c",argx,&dx,&dy,&end)==3 ||
+                cimg_sscanf(options,"%255[a-z123468],%lf,%lf,%lf%c",argx,&dx,&dy,&dz,&end)==4 ||
+                cimg_sscanf(options,"%255[a-z123468],%lf,%lf,%lf,%lf%c",argx,&dx,&dy,&dz,&dc,&end)==5 ||
+                cimg_sscanf(options,"%255[a-z123468],%lf,%lf,%lf,%lf," cimg_fuint64 "%c",argx,&dx,&dy,&dz,&dc,&offset,
+                            &end)==6) {
+              const char *const stype = *argx?argx:cimg::type<T>::string();
+              dx = cimg::round(dx);
+              dy = cimg::round(dy);
+              dz = cimg::round(dz);
+              dc = cimg::round(dc);
+              if (dx<0 || dy<=0 || dz<=0 || dc<=0)
+                error(true,0,0,
+                      "Command 'input': Raw file '%s', invalid specified "
+                      "dimensions %gx%gx%gx%g.",
+                      filename0,dx,dy,dz,dc);
+
+              if (offset)
+                print(0,"Input raw file '%s' (offset: %lu) with type '%s' at position%s",
+                      filename0,offset,stype,
+                      _gmic_selection.data());
+              else
+                print(0,"Input raw file '%s' with type '%s' at position%s",
+                      filename0,stype,
+                      _gmic_selection.data());
+
+#define gmic_load_raw(svalue_type,value_type)                           \
+              if (!cimg::strcasecmp(stype,svalue_type))                 \
+                CImg<value_type>::get_load_raw(filename,                \
+                                               (unsigned int)dx,(unsigned int)dy, \
+                                               (unsigned int)dz,(unsigned int)dc,false,false, \
+                                               (cimg_ulong)offset).move_to(g_list);
+              gmic_load_raw("bool",bool)
+              else gmic_load_raw("uint8",cimg_uint8)
+                else gmic_load_raw("int8",cimg_int8)
+                  else gmic_load_raw("uint16",cimg_uint16)
+                    else gmic_load_raw("int16",cimg_int16)
+                      else gmic_load_raw("uint32",cimg_uint32)
+                        else gmic_load_raw("int32",cimg_int32)
+                          else gmic_load_raw("uint64",cimg_uint64)
+                            else gmic_load_raw("int64",cimg_int64)
+                              else gmic_load_raw("float32",cimg_float32)
+                                else gmic_load_raw("float64",cimg_float64)
+                                  else error(true,0,0,
+                                             "Command 'input': Raw file '%s', "
+                                             "invalid pixel type '%s' specified.\n",
+                                             filename0,stype);
+              _filename0.move_to(g_list_c);
+            } else
+              error(true,0,0,
+                    "Command 'input': Raw file '%s', invalid file options '%s'.",
+                    filename0,options.data());
+          } else if (!std::strcmp(uext,"yuv")) {
+
+            // YUV file.
+            double first_frame = 0, last_frame = 0, step = 1, ch = 444;
+            dx = 0; dy = 1;
+            if ((err = cimg_sscanf(options,"%lf,%lf,%lf,%lf,%lf,%lf",
+                                   &dx,&dy,&ch,&first_frame,&last_frame,&step))>=1) {
+              dx = cimg::round(dx);
+              dy = cimg::round(dy);
+              const unsigned int ich = (unsigned int)cimg::round(ch);
+              if (dx<=0 || dy<=0)
+                error(true,0,0,
+                      "Command 'input': YUV file '%s', specified dimensions (%g,%g) are invalid.",
+                      filename0,dx,dy);
+              if (ich!=420 && ich!=422 && ich!=444)
+                error(true,0,0,
+                      "Command 'input': YUV file '%s', specified chroma subsampling %g is invalid.",
+                      filename0,ch);
+              first_frame = cimg::round(first_frame);
+              if (err>4) { // Load multiple frames
+                last_frame = cimg::round(last_frame);
+                step = cimg::round(step);
+                print(0,"Input frames %g...%g:%g of YUV-%u:%u:%u file '%s' at position%s",
+                      first_frame,last_frame,step,
+                      ich/100,(ich/10)%10,ich%10,
+                      filename0,
+                      _gmic_selection.data());
+                g_list.load_yuv(filename,(unsigned int)dx,(unsigned int)dy,ich,
+                                (unsigned int)first_frame,(unsigned int)last_frame,
+                                (unsigned int)step);
+              } else if (err==4) { // Load a single frame
+                print(0,"Input frames %g of YUV-%u:%u:%u file '%s' at position%s",
+                      first_frame,
+                      ich/100,(ich/10)%10,ich%10,
+                      filename0,
+                      _gmic_selection.data());
+                g_list.load_yuv(filename,(unsigned int)dx,(unsigned int)dy,ich,
+                                (unsigned int)first_frame,(unsigned int)first_frame);
+              } else { // Load all frames
+                print(0,"Input all frames of YUV-%u:%u:%u file '%s' at position%s",
+                      ich/100,(ich/10)%10,ich%10,
+                      filename0,
+                      _gmic_selection.data());
+                g_list.load_yuv(filename,(unsigned int)dx,(unsigned int)dy,(unsigned int)ch);
+              }
+              if (g_list) {
+                _filename0.move_to(g_list_c);
+                if (g_list.size()>1) {
+                  g_list_c.insert(g_list.size() - 1);
+                  for (unsigned int i = 1; i<g_list_c.size(); ++i)
+                    g_list_c[i - 1].get_copymark().move_to(g_list_c[i]);
                 }
-              } else { std::fclose(efile); throw; }
+              }
+            } else
+              error(true,0,0,
+                    "Command 'input': YUV file '%s', invalid or missing file options '%s'.",
+                    filename0,options.data());
+
+          } else if (!std::strcmp(uext,"tif") || !std::strcmp(uext,"tiff") ||
+                     (file_type && !std::strcmp(file_type,"tif"))) {
+
+            // TIFF file.
+            double first_frame = 0, last_frame = 0, step = 1;
+            unsigned int bits_per_value = 0;
+#ifdef cimg_use_tiff
+            static const TIFFErrorHandler default_handler = TIFFSetWarningHandler(0);
+            if (is_very_verbose) TIFFSetWarningHandler(default_handler);
+            else TIFFSetWarningHandler(0);
+#endif // #ifdef cimg_use_tiff
+            if ((err = cimg_sscanf(options,"%lf,%lf,%lf",&first_frame,&last_frame,&step))>0) {
+              first_frame = cimg::round(first_frame);
+              if (err>1) { // Load multiple frames
+                last_frame = cimg::round(last_frame);
+                step = cimg::round(step);
+                print(0,"Input frames %g...%g:%g of TIFF file '%s' at position%s",
+                      first_frame,last_frame,step,
+                      filename0,
+                      _gmic_selection.data());
+                g_list.load_tiff(filename,(unsigned int)first_frame,(unsigned int)last_frame,
+                                 (unsigned int)step,&bits_per_value);
+              } else if (err==1) { // Load a single frame
+                print(0,"Input frames %g of TIFF file '%s' at position%s",
+                      first_frame,
+                      filename0,
+                      _gmic_selection.data());
+                g_list.load_tiff(filename,(unsigned int)first_frame,(unsigned int)first_frame,1,&bits_per_value);
+              }
+            } else { // Load all frames
+              if (*options) error(true,0,0,
+                                  "Command 'input': TIFF file '%s', "
+                                  "invalid file options '%s'.",
+                                  filename0,options.data());
+              print(0,"Input all frames of TIFF file '%s' at position%s",
+                    filename0,
+                    _gmic_selection.data());
+              g_list.load_tiff(filename,0,~0U,1,&bits_per_value);
+            }
+            if (g_list) {
+              _filename0.move_to(g_list_c);
+              if (g_list.size()>1) {
+                g_list_c.insert(g_list.size() - 1);
+                for (unsigned int i = 1; i<g_list_c.size(); ++i)
+                  g_list_c[i - 1].get_copymark().move_to(g_list_c[i]);
+              }
+            }
+            cimg_snprintf(gmic_use_argx,256,"%d",bits_per_value);
+            CImg<char>::string(argx).move_to(status);
+
+          } else if (!std::strcmp(uext,"png")) {
+            unsigned int bits_per_value = 0;
+            print(0,"Input file '%s' at position%s",
+                  filename0,
+                  _gmic_selection.data());
+
+            CImg<T>::get_load_png(filename,&bits_per_value).move_to(g_list);
+            _filename0.move_to(g_list_c);
+            cimg_snprintf(gmic_use_argx,256,"%d",bits_per_value);
+            CImg<char>::string(argx).move_to(status);
+
+          } else if (!std::strcmp(uext,"pdf")) {
+            double resolution = 400;
+            if (!*options || sscanf_lfc(options,&resolution,&end)==1) {
+              const unsigned int _resolution = (int)cimg::round(std::max(resolution,20.0));
+              print(0,"Input file '%s' at position%s, with resolution %u",
+                    filename0,_gmic_selection.data(),_resolution);
+              _filename0.move_to(g_list_c);
+              CImg<T>::get_load_pdf_external(filename,_resolution).move_to(g_list);
+            } else
+              error(true,0,0,
+                    "Command 'input': File '%s', "
+                    "invalid file options '%s'.",
+                    filename0,options.data());
+
+          } else if ((allow_main_ && !*uext) || !std::strcmp(uext,"gmic")) {
+
+            // G'MIC command file.
+            const bool add_debug_info = (*options!='0');
+            print(0,"Input custom command file '%s'%s",
+                  filename0,!add_debug_info?" without debug info":"");
+            unsigned int count_new = 0, count_replaced = 0;
+            std::FILE *const gfile = cimg::fopen(filename,"rb");
+
+            bool is_main_ = false, is_add_error = false;
+            status.move_to(o_status); // Save status because 'add_commands' can change it, with error()
+            int o_verbosity = verbosity;
+            const bool o_is_debug = is_debug;
+            verbosity = 0;
+            is_debug = false;
+            try {
+              add_commands(gfile,filename,o_is_debug,&count_new,&count_replaced,
+                           allow_main_ && callstack.size()==1 && !is_command_input?&is_main_:0);
+            } catch (...) {
+              is_add_error = true; is_main_ = false;
+            }
+            is_debug = o_is_debug;
+            verbosity = o_verbosity;
+            o_status.move_to(status);
+            cimg::fclose(gfile);
+            if (is_add_error) {
+              if (is_network_file)
+                error(true,0,0,
+                      "Command 'input': Unable to load custom command file '%s' from network.",
+                      filename0);
+              else
+                error(true,0,0,
+                      "Command 'input': File '%s' is not recognized as a custom command file.",
+                      filename0);
+            }
+            if (is_verbose) {
+              unsigned int count_total = 0;
+              for (unsigned int l = 0; l<gmic_comslots; ++l) count_total+=commands[l].size();
+              cimg::mutex(29);
+              if (count_new && count_replaced)
+                std::fprintf(cimg::output()," (%u new, %u replaced, total: %u).",
+                             count_new,count_replaced,count_total);
+              else if (count_new)
+                std::fprintf(cimg::output()," (%u new, total: %u).",
+                             count_new,count_total);
+              else
+                std::fprintf(cimg::output()," (%u replaced, total: %u).",
+                             count_replaced,count_total);
+              std::fflush(cimg::output());
+              cimg::mutex(29,0);
+            }
+            if (*filename_tmp) { std::remove(filename_tmp); *filename_tmp = 0; }
+            if (is_network_file) { std::remove(_filename); is_network_file = false; }
+            if (is_main_) { // Tell parser to run '_main_' in next iteration
+              verbosity++;
+              --position;
+              run_main_ = true;
+            }
+            continue;
+
+          } else { // Other file types
+
+            // Check if a custom command handling requested file format exists.
+            gmic_use_formula;
+            cimg_snprintf(formula,_formula.width(),"+input_%s",uext.data());
+            hash = hashcode(formula,false);
+            if (search_sorted(formula,command_names[hash],command_names[hash].size(),pattern)) { // Command found
+              cimg_snprintf(formula,_formula.width(),"+input_%s[] \"%s\"%s%s",uext.data(),filename0,
+                            *options?",":"",options.data());
+              const CImgList<char> ncommand_line = command_line_to_CImgList(formula);
+              unsigned int nposition = 0;
+              CImg<char>::string("").move_to(callstack); // Anonymous scope
+              _run(ncommand_line,nposition,g_list,g_list_c,images,image_names,variable_sizes,0,0,0,false);
+              callstack.remove();
+
+            } else { // Not found -> Try generic image loader
+
+              print(0,"Input file '%s' at position%s",
+                    filename0,
+                    _gmic_selection.data());
+              if (*options)
+                error(true,0,0,
+                      "Command 'input': File '%s', format does not take any input options (options '%s' specified).",
+                      filename0,options.data());
+
+              try {
+                try {
+                  g_list.load(filename);
+                } catch (CImgIOException&) {
+                  if (is_network_file)
+                    error(true,0,0,
+                          "Command 'input': Unable to load image file '%s' from network.",
+                          filename0);
+                  else throw;
+                }
+
+                // If .gmz file without extension, process images names anyway.
+                bool is_gmz = false;
+                const CImg<char> back = g_list?CImg<char>(g_list.back()):CImg<char>::empty();
+                if (back.width()==1 && back.height()>=4 && back.depth()==1 && back.spectrum()==1 &&
+                    back[0]=='G' && back[1]=='M' && back[2]=='Z' && !back[3]) {
+                  g_list_c.assign();
+                  const unsigned int pend = (unsigned int)back.size();
+                  for (unsigned int p = 4; p<pend; ) { // Retrieve list of image names
+                    unsigned int np = p;
+                    while (np<back._height && back[np]) ++np;
+                    if (np<back._height) CImg<char>(back.data(p),1,++np - p,1,1,true).move_to(g_list_c);
+                    p = np;
+                  }
+                  if (g_list_c) {
+                    is_gmz = true;
+                    cimglist_for(g_list_c,l) g_list_c[l].unroll('x');
+                    g_list.remove();
+                  }
+                }
+
+                if (g_list && !is_gmz) {
+                  g_list_c.insert(_filename0);
+                  if (g_list.size()>1) {
+                    g_list_c.insert(g_list.size() - 1);
+                    for (unsigned int i = 1; i<g_list_c.size(); ++i)
+                      g_list_c[i - 1].get_copymark().move_to(g_list_c[i]);
+                  }
+                }
+              } catch (CImgException&) {
+                std::FILE *efile = 0;
+                if (!(efile = cimg::std_fopen(filename,"r"))) {
+                  if (is_command_input || std::strchr(filename,'.')!=0)
+                    error(true,0,0,
+                          "Command 'input': Unknown filename '%s'.",
+                          gmic_argument_text());
+                  else {
+                    const char *misspelled = 0;
+                    const int len = (int)std::strlen(filename);
+                    int dmin = 3;
+                    if (callstack.size()<2 && len>1) {
+                      CImg<char>::string(filename).move_to(name);
+                      const unsigned int foff = (*name=='+' || *name=='-');
+                      char *const posb = std::strchr(name,'[');
+                      if (posb) *posb = 0; // Discard selection from the command name
+                      // Look for a built-in command.
+                      for (unsigned int l = 0; l<sizeof(builtin_command_names)/sizeof(char*); ++l) {
+                        const char *const c = builtin_command_names[l];
+                        if (c) {
+                          const int d = levenshtein(c,name.data() + foff);
+                          if (d<dmin) { dmin = d; misspelled = builtin_command_names[l]; }
+                        }
+                      }
+                      // Look for a custom command.
+                      for (unsigned int i = 0; i<gmic_comslots; ++i)
+                        cimglist_for(command_names[i],l) {
+                          const char *const c = command_names[i][l].data();
+                          const int d = levenshtein(c + (*c=='+'?1:0),name.data() + foff);
+                          if (d<dmin) { dmin = d; misspelled = command_names[i][l].data(); }
+                        }
+                    }
+                    if (misspelled && dmin<=len/2)
+                      error(true,0,0,
+                            "Unknown command or filename '%s'; did you mean '%s'?",
+                            gmic_argument_text(),misspelled + (*misspelled=='+'?1:0));
+                    else error(true,0,0,
+                               "Unknown command or filename '%s'.",
+                               gmic_argument_text());
+                  }
+                } else { std::fclose(efile); throw; }
+              }
             }
           }
+        } catch (...) {
+          if (*filename_tmp) std::remove(filename_tmp);
+          if (is_network_file) std::remove(_filename);
+          throw;
         }
 
         if (*filename_tmp) std::remove(filename_tmp); // Clean temporary file if used
