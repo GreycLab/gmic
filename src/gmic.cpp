@@ -13647,6 +13647,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
 
             unsigned int nposition = 0;
             gmic_exception exception;
+            int inner_verbosity = 0;
             const unsigned int
               previous_debug_filename = debug_filename,
               previous_debug_line = debug_line;
@@ -13666,6 +13667,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                      run_sharedvar_command?variable_sizes:nvariable_sizes,&_is_noarg,
                      argument,&selection,false);
               } catch (gmic_exception &e) {
+                inner_verbosity = verbosity;
                 cimg::swap(exception._command,e._command);
                 cimg::swap(exception._message,e._message);
               }
@@ -13705,6 +13707,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                      run_sharedvar_command?variable_sizes:nvariable_sizes,&_is_noarg,
                      argument,&selection,false);
               } catch (gmic_exception &e) {
+                inner_verbosity = verbosity;
                 cimg::swap(exception._command,e._command);
                 cimg::swap(exception._message,e._message);
               }
@@ -13746,6 +13749,15 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             g_list.assign();
             g_list_c.assign();
             if (has_arguments && !_is_noarg) ++position;
+            if (exception._message && inner_verbosity<1 && !is_debug && verbosity>=1) {
+              cimg::mutex(29);
+              for (unsigned int i = 0; i<nb_carriages_default; ++i) std::fputc('\n',cimg::output());
+              nb_carriages_default = 1;
+              std::fprintf(cimg::output(),"[gmic] %s%s%s%s",
+                           cimg::t_red(),cimg::t_bold(),exception.what(),cimg::t_normal());
+              std::fflush(cimg::output());
+              cimg::mutex(29,0);
+            }
             if (exception._message) throw exception;
             continue;
           }
