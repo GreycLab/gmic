@@ -3566,18 +3566,26 @@ const char *gmic::set_variable(const char *const name, const char operation,
     unsigned int c_ind = ~0U;
     for (int l = c_vars.width() - 1; l>=c_lmin; --l) if (!std::strcmp(c_varnames[l],c_name)) { c_ind = l; break; }
     if (c_ind!=~0U) {
-      const unsigned int l_name = (unsigned int)std::strlen(name);
-      c_vars[c_ind].get_resize(c_vars[c_ind]._width + l_name - (unsigned int)std::strlen(c_name),
-                               1,1,1,0,0,1).move_to(s_value);
-      cimg_snprintf(s_value,s_value._width,"%c*store/%s",gmic_store,name);
+      const unsigned int
+        l_name = (unsigned int)std::strlen(name),
+        l_cname = (unsigned int)std::strlen(c_name),
+        c_siz = (unsigned int)c_vars[c_ind].size();
+      if (c_siz>=9 + l_cname) {
+        (c_vars[c_ind]._width==1?c_vars[c_ind]:c_vars[c_ind].get_unroll('y')).
+          get_resize(1,c_siz + l_name - l_cname,1,1,0,0,0,1).move_to(s_value);
+        cimg_snprintf(s_value,s_value._height,"%c*store/%s",gmic_store,name);
+        s_value.move_to(vars[ind]);
+        varlengths[ind] = l_name + 8;
+      } else {
+        if (varwidth>0 && varwidth<24) *vars[ind] = 0; else vars[ind].assign(1,1,1,1,0);
+        varlengths[ind] = 0;
+      }
       if (c_ind!=c_vars._width - 1) { // Modify slot position of referenced image to make it more accessible next time
         unsigned int c_indm = (c_vars._width + c_ind)/2;
         c_vars[c_ind].swap(c_vars[c_indm]);
         c_varnames[c_ind].swap(c_varnames[c_indm]);
         cimg::swap(c_varlengths[c_ind],c_varlengths[c_indm]);
       }
-      s_value.move_to(vars[ind]);
-      varlengths[ind] = l_name + 8;
     } else {
       if (varwidth>0 && varwidth<24) *vars[ind] = 0; else vars[ind].assign(1,1,1,1,0);
       varlengths[ind] = 0;
