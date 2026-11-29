@@ -11046,7 +11046,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                (nbc==4 && cimg_sscanf(argument,"%lf,%u,%u,%255[0-9.eE%+-],%255[0-9.eE%+-]%c",
                                       &angle,&interpolation,&boundary,gmic_use_argx,gmic_use_argy,&end)==5)) &&
               (!*argx || (err = sscanf_lfcc(argx,&cx,&sep0,&end))==1 || (err==2 && sep0=='%')) &&
-              (!*argy || (err = sscanf_lfcc(argx,&cy,&sep1,&end))==1 || (err==2 && sep1=='%')) &&
+              (!*argy || (err = sscanf_lfcc(argy,&cy,&sep1,&end))==1 || (err==2 && sep1=='%')) &&
               interpolation<=2 && boundary<=3) { // 2D rotation
             if (*argx) {
               print(0,"Rotate image%s by %g deg., with %s interpolation, %s boundary conditions "
@@ -11092,7 +11092,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 const double
                   ncx = sep0=='%'?cx*(img.width() - 1)/100:cx,
                   ncy = sep1=='%'?cy*(img.height() - 1)/100:cy,
-                  ncz = sep2=='%'?cy*(img.depth() - 1)/100:cz;
+                  ncz = sep2=='%'?cz*(img.depth() - 1)/100:cz;
                 gmic_apply(rotate((float)u,(float)v,(float)w,(float)angle,(float)ncx,(float)ncy,(float)ncz,
                                   interpolation,boundary),false);
               }
