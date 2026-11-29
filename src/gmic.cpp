@@ -13388,6 +13388,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   }
                   break;
                 }
+              if (nb_arguments>=g_list_c.size()) g_list_c.insert(nb_arguments + 1 - g_list_c.size());
 
               if (is_debug) {
                 debug("Found %d given argument%s for command '%s'%s",
