@@ -14617,7 +14617,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               if (g_list.size()>1) {
                 g_list_c.insert(g_list.size() - 1);
                 for (unsigned int i = 1; i<g_list_c.size(); ++i)
-                  g_list_c[i - 1].get_copymark().move_to(g_list[i]);
+                  g_list_c[i - 1].get_copymark().move_to(g_list_c[i]);
               }
             }
           } else
