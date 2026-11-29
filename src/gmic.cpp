@@ -3610,17 +3610,17 @@ const char *gmic::set_variable(const char *const name, const char operation,
 
     if (operation=='.' || operation==',') { // Append and prepend
       const unsigned int varlength = varlengths[ind];
-      if (!varwidth) CImg<char>(s_value.data(),l_value + 1,1,1,1,true).move_to(vars[ind]);
+      if (!vars[ind]) CImg<char>(s_value.data(),l_value + 1,1,1,1,true).move_to(vars[ind]);
       else if (l_value && operation=='.') { // Append
-        if (varlength + l_value + 1>varwidth) { // Reallocation needed
-          CImg<char> tmp(2*varwidth + l_value + 1);
+        if (vars[ind]._height!=1 || varlength + l_value + 1>varwidth) { // Reallocation needed
+          CImg<char> tmp(2*std::max(varwidth,varlength) + l_value + 1);
           std::memcpy(tmp,vars[ind],varlength);
           tmp.move_to(vars[ind]);
         }
         std::memcpy(vars[ind].data() + varlength,s_value,l_value + 1);
       } else if (l_value && operation==',') { // Prepend
-        if (varlength + l_value + 1>varwidth) { // Reallocation needed
-          CImg<char> tmp(2*varwidth + l_value + 1);
+        if (vars[ind]._height!=1 || varlength + l_value + 1>varwidth) { // Reallocation needed
+          CImg<char> tmp(2*std::max(varwidth,varlength) + l_value + 1);
           std::memcpy(tmp.data() + l_value,vars[ind],varlength + 1);
           tmp.move_to(vars[ind]);
         } else std::memmove(vars[ind].data() + l_value,vars[ind].data(),varlength + 1);
@@ -3628,7 +3628,7 @@ const char *gmic::set_variable(const char *const name, const char operation,
       }
       varlengths[ind]+=l_value;
     } else { // Assign
-      if (s_value._width<=varwidth && varwidth<=8*s_value._width) // Replace in-place
+      if (vars[ind]._height==1 && s_value._width<=varwidth && varwidth<=8*s_value._width) // Replace in-place
         std::memcpy(vars[ind],s_value,s_value._width);
       else s_value.move_to(vars[ind]);
       varlengths[ind] = l_value;
