@@ -3131,9 +3131,8 @@ CImgList<char> gmic::command_line_to_CImgList(const char *const command_line) {
       if (!c) break;
       if (c!=1) *(ptrd++) = c;
       else {
-        if (!_is_debug_info) is_debug_info|=(_is_debug_info=get_debug_info(ptrs,debug_line,debug_filename));
+        if (!_is_debug_info) is_debug_info|=(_is_debug_info=get_debug_info(ptrs - 1,debug_line,debug_filename));
         do { c = *(ptrs++); } while (c && c!=' ');
-        if (c) ++ptrs;
       }
     } while (c);
     *ptrd = 0;
