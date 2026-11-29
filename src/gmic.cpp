@@ -4935,7 +4935,8 @@ CImg<char> gmic::substitute_item(const char *const source,
         nsource+=l_name;
 
         // Substitute '$name' and '${name}' -> Variable, image index or environment variable.
-      } else if ((((is_braces && cimg_sscanf(inbraces,"%255[a-zA-Z0-9_]",
+      } else if (!is_2dollars &&
+                 ((((is_braces && cimg_sscanf(inbraces,"%255[a-zA-Z0-9_]",
                                              substr.assign(256).data())==1) &&
                    !inbraces[std::strlen(substr)]) ||
                   (cimg_sscanf(nsource + 1,"%255[a-zA-Z0-9_]",substr.assign(256).data())==1)) &&
@@ -4949,7 +4950,7 @@ CImg<char> gmic::substitute_item(const char *const source,
         nsource+=l_name;
 
         // Substitute '${"command"}' -> Status value after command execution.
-      } else if (is_braces) {
+      } else if (!is_2dollars && is_braces) {
         nsource+=l_inbraces + 3;
         if (l_inbraces>0) {
           const CImgList<char>
