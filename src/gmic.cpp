@@ -6896,8 +6896,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   sx,sepx?"%":"");
             cimg_forY(selection,l) {
               CImg<T> &img = gmic_check_shared_image(images[selection[l]]);
-              sx = cimg::round(sepx=='%'?sx*cimg::max(img.width(),img.height(),img.depth())/100:sx);
-              gmic_apply(dilate((unsigned int)sx),true);
+              const unsigned int
+                nsx = (unsigned int)cimg::round(sepx=='%'?sx*cimg::max(img.width(),img.height(),img.depth())/100:sx);
+              gmic_apply(dilate(nsx),true);
             }
           } else if (((nbc==1 && cimg_sscanf(argument,"%255[0-9.eE%+-],%255[0-9.eE%+-]%c",
                                              gmic_use_argx,gmic_use_argy,&end)==2) ||
@@ -6914,10 +6915,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   sz,sepz=='%'?"%":"");
             cimg_forY(selection,l) {
               CImg<T> &img = gmic_check_shared_image(images[selection[l]]);
-              sx = cimg::round(sepx=='%'?sx*img.width()/100:sx);
-              sy = cimg::round(sepy=='%'?sy*img.height()/100:sy);
-              sz = cimg::round(sepz=='%'?sz*img.depth()/100:sz);
-              gmic_apply(dilate((unsigned int)sx,(unsigned int)sy,(unsigned int)sz),true);
+              const unsigned int
+                nsx = (unsigned int)cimg::round(sepx=='%'?sx*img.width()/100:sx),
+                nsy = (unsigned int)cimg::round(sepy=='%'?sy*img.height()/100:sy),
+                nsz = (unsigned int)cimg::round(sepz=='%'?sz*img.depth()/100:sz);
+              gmic_apply(dilate(nsx,nsy,nsz),true);
             }
           } else arg_error(builtin_command);
           is_change = true;
@@ -7465,8 +7467,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   sx,sepx?"%":"");
             cimg_forY(selection,l) {
               CImg<T> &img = gmic_check_shared_image(images[selection[l]]);
-              sx = cimg::round(sepx=='%'?sx*cimg::max(img.width(),img.height(),img.depth())/100:sx);
-              gmic_apply(erode((unsigned int)sx),true);
+              const unsigned int
+                nsx = (unsigned int)cimg::round(sepx=='%'?sx*cimg::max(img.width(),img.height(),img.depth())/100:sx);
+              gmic_apply(erode(nsx),true);
             }
           } else if (((nbc==1 && cimg_sscanf(argument,"%255[0-9.eE%+-],%255[0-9.eE%+-]%c",
                                              gmic_use_argx,gmic_use_argy,&end)==2) ||
@@ -7483,10 +7486,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   sz,sepz=='%'?"%":"");
             cimg_forY(selection,l) {
               CImg<T> &img = gmic_check_shared_image(images[selection[l]]);
-              sx = cimg::round(sepx=='%'?sx*img.width()/100:sx);
-              sy = cimg::round(sepy=='%'?sy*img.height()/100:sy);
-              sz = cimg::round(sepz=='%'?sz*img.depth()/100:sz);
-              gmic_apply(erode((unsigned int)sx,(unsigned int)sy,(unsigned int)sz),true);
+              const unsigned int
+                nsx = (unsigned int)cimg::round(sepx=='%'?sx*img.width()/100:sx),
+                nsy = (unsigned int)cimg::round(sepy=='%'?sy*img.height()/100:sy),
+                nsz = (unsigned int)cimg::round(sepz=='%'?sz*img.depth()/100:sz);
+              gmic_apply(erode(nsx,nsy,nsz),true);
             }
           } else arg_error(builtin_command);
           is_change = true;
