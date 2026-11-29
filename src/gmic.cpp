@@ -6309,7 +6309,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               (ysize==(int)(~0U>>1) || ysize>=0) &&
               (zsize==(int)(~0U>>1) || zsize>=0)) {
 
-            *argx = *argy = *argz = *argc = 0;
+            *argx = *argy = *argz = *argc = *title = 0;
             if (is_verbose) {
               if (xcenter!=(int)(~0U>>1) || ycenter!=(int)(~0U>>1) || zcenter!=(int)(~0U>>1)) {
                 gmic_use_argx;
