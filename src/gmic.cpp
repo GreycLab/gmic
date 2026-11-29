@@ -11903,8 +11903,10 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                         g_list.remove(0);
                       }
                     }
-                  } else // Without axes
+                  } else { // Without axes
+                    g_list.assign();
                     img.get_split(values,0,pm=='+').move_to(g_list);
+                  }
 
                   if (is_get) {
                     if (g_list) {
@@ -11955,6 +11957,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 --off;
               }
             } else {
+              g_list.assign();
               CImg<T>(img.data(),1,(unsigned int)img.size(),1,1,true).get_split('y',0).move_to(g_list);
               if (is_get) {
                 if (g_list) {
@@ -12504,6 +12507,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           cimg_forY(selection,l) {
             uind = selection[l] + off;
             const CImg<T>& img = gmic_check_shared_image(images[uind]);
+            g_list.assign();
             CImgList<T>::get_unserialize(img).move_to(g_list);
             if (g_list) {
               const CImg<T>& back = g_list.back();
