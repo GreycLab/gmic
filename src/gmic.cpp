@@ -6382,14 +6382,14 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
         // 'createdir'.
         if (id_builtin_command==id_createdir && no_get_selection) {
           gmic_substitute_args(false);
-          const CImg<T> arg = CImg<char>::string(argument);
+          const CImg<char> arg = CImg<char>::string(argument);
           const unsigned int pend = (unsigned int)arg.size();
           g_list_c.assign();
           for (unsigned int p = 0; p<pend; ) { // Retrieve list of filenames
             unsigned int np = p;
             while (np<pend && arg[np] && arg[np]!=',') ++np;
             if (np<pend) {
-              CImg<T>(arg.data(p),1,++np - p,1,1,true).move_to(g_list_c);
+              CImg<char>(arg.data(p),1,++np - p,1,1,true).move_to(g_list_c);
               g_list_c.back().back() = 0;
             }
             p = np;
@@ -6397,7 +6397,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           int nb_dirs = g_list_c.width(), off = 0;
           is_cond = true;
 
-          if (nb_dirs>1 && g_list_c && (g_list_c(0,0)=='0' || g_list_c(0,0)=='1')) {
+          if (nb_dirs>1 && g_list_c && (g_list_c(0,0)=='0' || g_list_c(0,0)=='1') && !g_list_c(0,1)) {
             is_cond = (bool)(g_list_c(0,0) - '0');
             --nb_dirs; ++off;
           }
@@ -6407,7 +6407,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   nb_dirs!=1?"ies":"y",gmic_argument_text_printed(),
                   nb_dirs,nb_dirs!=1?"ies":"y",
                   is_cond?"":"out");
-            cimglist_for_in(g_list_c,off,g_list.width() - 1,l) {
+            cimglist_for_in(g_list_c,off,g_list_c.width() - 1,l) {
               strreplace_fw(g_list_c[l]);
               try {
                 cimg::create_directory(g_list_c[l],is_cond);
