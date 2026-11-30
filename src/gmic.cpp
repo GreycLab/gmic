@@ -5613,9 +5613,23 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
 
         // Parse selection string.
         if (err==1) { // No selection -> all images
-          if (id_builtin_command==id_pass) selection.assign(1,parent_images.size());
-          else if (id_builtin_command!=id_name) selection.assign(1,images.size());
-          cimg_forY(selection,y) selection[y] = (unsigned int)y;
+          bool need_selection = true;
+          if (no_get) switch (id_builtin_command) {
+            case id_break : case id_camera : case id_check : case id_command : case id_continue :
+            case id_createdir : case id_cursor : case id_debug : case id_delete : case id_do :
+            case id_done : case id_echo : case id_elif : case id_else : case id_error : case id_eval :
+            case id_exec : case id_fi : case id_files : case id_for : case id_if : case id_input :
+            case id_light3d : case id_name : case id_network : case id_noarg : case id_onfail :
+            case id_parallel : case id_progress : case id_quit : case id_repeat : case id_return :
+            case id_skip : case id_srand : case id_status : case id_uncommand : case id_verbose :
+            case id_wait : case id_warn : case id_while :
+              need_selection = false;
+              break;
+            }
+          if (need_selection) {
+            selection.assign(1,id_builtin_command==id_pass?parent_images.size():images.size());
+            cimg_forY(selection,y) selection[y] = (unsigned int)y;
+          }
         } else if (err==2) is_selection = true; // Empty selection
         else if (err==3) { // Other selections
           is_selection = true;
