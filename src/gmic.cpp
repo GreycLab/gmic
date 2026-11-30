@@ -3219,34 +3219,37 @@ CImgList<char> gmic::command_line_to_CImgList(const char *const command_line) {
 //-------------------
 gmic& gmic::print(const CImg<unsigned int> *const callstack_selection, const char *format, ...) {
   if ((verbosity<1 && !is_debug) || !format) return *this;
-  CImg<char> message;
-  unsigned int siz = 16384;
+  char stack_message[1024];
+  CImg<char> heap_message;
+  char *msg = stack_message;
+  unsigned int siz = sizeof(stack_message);
   va_list ap;
   do {
     va_start(ap,format);
-    message.assign(siz);
-    message[message.width() - 2] = 0;
-    cimg_vsnprintf(message,message.width(),format,ap);
+    msg[siz - 2] = 0;
+    cimg_vsnprintf(msg,siz,format,ap);
     va_end(ap);
-    if (message[message.width() - 2]) { // Buffer too short for the string: try with a larger buffer
-      siz*=2;
-      if (siz>=1048576) { cimg::strellipsize(message,message.width() - 2); break; }
+    if (msg[siz - 2]) { // Buffer too short for the string: try with a larger buffer
+      siz = siz<16384?16384:siz*2;
+      if (siz>=1048576) { cimg::strellipsize(heap_message,heap_message.width() - 2); break; }
+      heap_message.assign(siz);
+      msg = heap_message;
     } else break;
   } while (true);
-  strreplace_fw(message);
+  strreplace_fw(msg);
 
   // Display message.
   cimg::mutex(29);
   unsigned int &nb_carriages = cimg::output()==stdout?nb_carriages_stdout:nb_carriages_default;
-  const bool is_cr = *message=='\r';
+  const bool is_cr = *msg=='\r';
   if (is_cr) std::fputc('\r',cimg::output());
   else for (unsigned int i = 0; i<nb_carriages; ++i) std::fputc('\n',cimg::output());
   nb_carriages = 1;
   if (!callstack_selection || *callstack_selection)
     std::fprintf(cimg::output(),
                  "[gmic]%s %s",
-                 callstack2string(callstack_selection).data(),message.data() + (is_cr?1:0));
-  else std::fprintf(cimg::output(),"%s",message.data() + (is_cr?1:0));
+                 callstack2string(callstack_selection).data(),msg + (is_cr?1:0));
+  else std::fprintf(cimg::output(),"%s",msg + (is_cr?1:0));
   std::fflush(cimg::output());
   cimg::mutex(29,0);
   return *this;
