@@ -2409,6 +2409,7 @@ double gmic::mp_run(char *const str, void *const p_mp, const T& pixel_type) {
     CImg<char>::string(e.what()).move_to(is_error);
   } catch (...) {
     p_gmic_instance->callstack.remove();
+    p_gmic_instance->is_return = false;
     if (is_parallel_run) delete p_gmic_instance;
     throw;
   }
@@ -2416,6 +2417,7 @@ double gmic::mp_run(char *const str, void *const p_mp, const T& pixel_type) {
     CImg<char>::string("Running pipeline has re-allocated the image list.").move_to(is_error);
 
   p_gmic_instance->callstack.remove();
+  p_gmic_instance->is_return = false;
   if (is_error || !p_gmic_instance->status || !*p_gmic_instance->status ||
       sscanf_lfc(p_gmic_instance->status,&res,&sep)!=1)
     res = cimg::type<double>::nan();
