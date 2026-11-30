@@ -3993,7 +3993,7 @@ CImg<unsigned int> gmic::selection2cimg(const char *const string, const unsigned
     double ind0, ind1;
     int read, istep = 1, _iind0, _iind1, iind0 = -1, iind1 = -1;
     if (p!=p0 && *p==',') ++p;
-    if ((ind0 = std::strtod(p,&ptod)), ptod!=p) {
+    if (((*p>='0' && *p<='9') || *p=='+' || *p=='-' || *p=='.') && ((ind0 = std::strtod(p,&ptod)), ptod!=p)) {
       p = ptod;
       if (*p=='%') { ++p; ind0 = _gmic_percent(ind0); iind0 = (int)cimg::round(ind0); }
       else { _iind0 = (int)cimg::round(ind0); iind0 = _iind0<0?_iind0 + (int)index_end:_iind0; }
@@ -4006,7 +4006,8 @@ CImg<unsigned int> gmic::selection2cimg(const char *const string, const unsigned
       }
       iind1 = iind0;
       if (*p=='-') { // Sub-expression 'ind0-ind1'
-        if ((ind1 = std::strtod(++p,&ptod)), ptod!=p) {
+        ++p;
+        if (((*p>='0' && *p<='9') || *p=='+' || *p=='-' || *p=='.') && ((ind1 = std::strtod(p,&ptod)), ptod!=p)) {
           p = ptod;
           if (*p=='%') { ++p; ind1 = _gmic_percent(ind1); iind1 = (int)cimg::round(ind1); }
           else { _iind1 = (int)cimg::round(ind1); iind1 = _iind1<0?_iind1 + (int)index_end:_iind1; }
