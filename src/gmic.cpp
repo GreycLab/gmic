@@ -5092,7 +5092,7 @@ template<typename T>
 gmic& gmic::_run(const CImgList<char>& command_line,
                  CImgList<T> &images, CImgList<char> &image_names,
                  const bool push_new_run) {
-  CImg<unsigned int> variable_sizes(gmic_varslots,1,1,1,0);
+  CImg<unsigned int> variable_sizes(gmic_varslots/2,1,1,1,0);
   unsigned int position = 0;
   setlocale(LC_NUMERIC,"C");
   callstack.assign(1U);
@@ -10451,11 +10451,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             cimg_forY(_gmic_threads,l) {
               _gmic_threads[l].gmic_instance = new gmic(*this);
               gmic &gmic_instance = *_gmic_threads[l].gmic_instance;
-              for (unsigned int i = 0; i<gmic_varslots; ++i)
-                if (i<6*gmic_varslots/7) {
-                  if (i>=gmic_varslots/2) _gmic_threads[l].variable_sizes[i] = variable_sizes[i];
-                  else _gmic_threads[l].variable_sizes[i] = 0;
-                }
+              _gmic_threads[l].variable_sizes.fill(0);
               gmic_use_title;
               cimg_snprintf(title,_title.width(),"*thread%d",l);
               CImg<char>::string(title).move_to(gmic_instance.callstack);
@@ -13748,7 +13744,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               ncommand_line = command_line_to_CImgList(substituted_command.data());
             CImg<unsigned int> nvariable_sizes;
             if (!run_sharedvar_command) {
-              nvariable_sizes.assign(gmic_varslots);
+              nvariable_sizes.assign(gmic_varslots/2);
               cimg_forX(nvariable_sizes,l) nvariable_sizes[l] = variables[l]->size();
             }
             g_list.assign(selection.height());
