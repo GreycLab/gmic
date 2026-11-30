@@ -10842,7 +10842,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           gmic_substitute_args(true);
           nbc = count_commas(argument);
           ind.assign(); ind0.assign(); ind1.assign();
-          sep = sep0 = sep1 = *argx = *argy = *argz = *indices = 0;
+          axis = sep = sep0 = sep1 = *argx = *argy = *argz = *indices = 0;
           value = value0 = value1 = 0;
           unsigned int precision = 0;
           CImg<T> pdf;
