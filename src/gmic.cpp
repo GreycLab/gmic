@@ -2255,62 +2255,61 @@ template<typename T>
 double gmic::mp_get(double *const ptrd, const unsigned int siz, const bool to_string, const char *const str,
                     void *const p_list, const T& pixel_type) {
   cimg::unused(pixel_type);
+  char varname[256], end;
+  if (!((cimg_sscanf(str,"%255[a-zA-Z0-9_]%c",&(*varname = 0),&end)==1 && (*varname<'0' || *varname>'9')) ||
+        (*str=='{' && str[1]=='}' && !str[2])))
+    throw CImgArgumentException("[" cimg_appname "_math_parser] CImg<%s>: Function 'get()': "
+                                "Invalid variable name '%s'.",
+                                cimg::type<T>::string(),str);
   cimg::mutex(24);
   try {
     const CImg<void*> gr = current_run("Function 'get()'",p_list);
     gmic &gmic_instance = *(gmic*)gr[0];
     CImgList<char>& image_names = *(CImgList<char>*)gr[2];
     const unsigned int *const variable_sizes = (const unsigned int*)gr[5];
-    CImg<char> _varname(256);
-    char *const varname = _varname.data(), end, *ptod = 0;
 
-    if ((cimg_sscanf(str,"%255[a-zA-Z0-9_]%c",&(*varname = 0),&end)==1 && (*varname<'0' || *varname>'9')) ||
-        (*str=='{' && str[1]=='}' && !str[2])) {
-      const CImg<char> value = *str=='{'?gmic_instance.status.get_shared():
-        gmic_instance.get_variable(varname,variable_sizes,&image_names);
+    char *ptod = 0;
+    const CImg<char> value = *str=='{'?gmic_instance.status.get_shared():
+      gmic_instance.get_variable(varname,variable_sizes,&image_names);
 
-      if (!value) { // Undefined variable
-        if (!siz) *ptrd = cimg::type<double>::nan();
-        else for (unsigned int i = 0; i<siz; ++i) ptrd[i] = cimg::type<double>::nan();
-      } else if (to_string) { // Return variable content as a string
-        if (!siz) { char c = *value; _strreplace_fw(c); *ptrd = c; }
-        else {
-          CImg<double> dest(ptrd,siz,1,1,1,true);
-          CImg<char> _value(value,false);
-          strreplace_fw(_value);
-          dest.draw_image(_value);
-          if (dest.width()>_value.width()) dest.get_shared_points(_value.width(),dest.width() - 1).fill(0);
-        }
-      } else { // Convert variable content as numbers
-        double dvalue = 0;
-        if (!siz) { // Scalar result
-          if ((dvalue = std::strtod(value,&ptod)), ptod==value.data()) *ptrd = cimg::type<double>::nan();
-          else *ptrd = dvalue;
-        } else { // Vector result
-          CImg<double> dest(ptrd,siz,1,1,1,true);
-          if (*value==gmic_store) { // Image-encoded variable
-            const char *const zero = (char*)::std::memchr(value,0,value.size());
-            CImgList<T> list;
-            if (zero) CImgList<T>::get_unserialize(value,zero + 1 - value.data()).move_to(list);
-            if (list.size()!=2)
-              throw CImgArgumentException("[" cimg_appname "_math_parser] CImg<%s>: Function 'get()': "
-                                          "Variable '%s' stores %u images, cannot be returned as a single vector.",
-                                          cimg::type<T>::string(),str,list.size());
-            dest = list[0].resize(siz,1,1,1,-1);
+    if (!value) { // Undefined variable
+      if (!siz) *ptrd = cimg::type<double>::nan();
+      else for (unsigned int i = 0; i<siz; ++i) ptrd[i] = cimg::type<double>::nan();
+    } else if (to_string) { // Return variable content as a string
+      if (!siz) { char c = *value; _strreplace_fw(c); *ptrd = c; }
+      else {
+        CImg<double> dest(ptrd,siz,1,1,1,true);
+        CImg<char> _value(value,false);
+        strreplace_fw(_value);
+        dest.draw_image(_value);
+        if (dest.width()>_value.width()) dest.get_shared_points(_value.width(),dest.width() - 1).fill(0);
+      }
+    } else { // Convert variable content as numbers
+      double dvalue = 0;
+      if (!siz) { // Scalar result
+        if ((dvalue = std::strtod(value,&ptod)), ptod==value.data()) *ptrd = cimg::type<double>::nan();
+        else *ptrd = dvalue;
+      } else { // Vector result
+        CImg<double> dest(ptrd,siz,1,1,1,true);
+        if (*value==gmic_store) { // Image-encoded variable
+          const char *const zero = (char*)::std::memchr(value,0,value.size());
+          CImgList<T> list;
+          if (zero) CImgList<T>::get_unserialize(value,zero + 1 - value.data()).move_to(list);
+          if (list.size()!=2)
+            throw CImgArgumentException("[" cimg_appname "_math_parser] CImg<%s>: Function 'get()': "
+                                        "Variable '%s' stores %u images, cannot be returned as a single vector.",
+                                        cimg::type<T>::string(),str,list.size());
+          dest = list[0].resize(siz,1,1,1,-1);
 
-          } else { // Regular string variable
-            if (sscanf_lfc(value,&dvalue,&end)==1) {
-              dest[0] = dvalue;
-              if (dest._width>1) dest.get_shared_points(1,dest._width - 1).fill(0);
-            } else if (dest.fill(0)._fill_from_values(value,false))
-              for (unsigned int i = 0; i<siz; ++i) ptrd[i] = cimg::type<double>::nan();
-          }
+        } else { // Regular string variable
+          if (sscanf_lfc(value,&dvalue,&end)==1) {
+            dest[0] = dvalue;
+            if (dest._width>1) dest.get_shared_points(1,dest._width - 1).fill(0);
+          } else if (dest.fill(0)._fill_from_values(value,false))
+            for (unsigned int i = 0; i<siz; ++i) ptrd[i] = cimg::type<double>::nan();
         }
       }
-    } else
-      throw CImgArgumentException("[" cimg_appname "_math_parser] CImg<%s>: Function 'get()': "
-                                  "Invalid variable name '%s'.",
-                                  cimg::type<T>::string(),str);
+    }
   } catch (...) { cimg::mutex(24,0); throw; }
   cimg::mutex(24,0);
   return siz?cimg::type<double>::nan():*ptrd;
@@ -2318,31 +2317,28 @@ double gmic::mp_get(double *const ptrd, const unsigned int siz, const bool to_st
 
 double gmic::mp_set(const double *const ptrs, const unsigned int siz, const char *const str,
                     void *const p_list) {
+  char varname[256], end;
+  if (!((cimg_sscanf(str,"%255[a-zA-Z0-9_]%c",&(*varname = 0),&end)==1 && (*varname<'0' || *varname>'9')) ||
+        (*str=='{' && str[1]=='}' && !str[2])))
+    throw CImgArgumentException("[" cimg_appname "_math_parser] CImg<>: Function 'set()': "
+                                "Invalid variable name '%s'.",
+                                str);
   cimg::mutex(24);
   try {
     const CImg<void*> gr = current_run("Function 'set()'",p_list);
     gmic &gmic_instance = *(gmic*)gr[0];
     const unsigned int *const variable_sizes = (const unsigned int*)gr[5];
-    CImg<char> _varname(256);
-    char *const varname = _varname.data(), end;
-
-    if ((cimg_sscanf(str,"%255[a-zA-Z0-9_]%c",&(*varname = 0),&end)==1 && (*varname<'0' || *varname>'9')) ||
-        (*str=='{' && str[1]=='}' && !str[2])) {
-      CImg<char> s_value;
-      if (siz) { // Value is a string
-        s_value.assign(siz + 1);
-        cimg_for_inX(s_value,0,s_value.width() - 2,i) s_value[i] = (char)ptrs[i];
-        s_value.back() = 0;
-      } else { // Value is a scalar
-        s_value.assign(24);
-        cimg_snprintf(s_value,s_value.width(),"%.17g",*ptrs);
-      }
-      if (*str=='{') CImg<char>::string(s_value).move_to(gmic_instance.status);
-      else gmic_instance.set_variable(str,'=',s_value,0,variable_sizes);
-    } else
-      throw CImgArgumentException("[" cimg_appname "_math_parser] CImg<>: Function 'set()': "
-                                  "Invalid variable name '%s'.",
-                                  str);
+    CImg<char> s_value;
+    if (siz) { // Value is a string
+      s_value.assign(siz + 1);
+      cimg_for_inX(s_value,0,s_value.width() - 2,i) s_value[i] = (char)ptrs[i];
+      s_value.back() = 0;
+    } else { // Value is a scalar
+      s_value.assign(24);
+      cimg_snprintf(s_value,s_value.width(),"%.17g",*ptrs);
+    }
+    if (*str=='{') CImg<char>::string(s_value).move_to(gmic_instance.status);
+    else gmic_instance.set_variable(str,'=',s_value,0,variable_sizes);
   } catch (...) { cimg::mutex(24,0); throw; }
   cimg::mutex(24,0);
   return siz?cimg::type<double>::nan():*ptrs;
@@ -2434,6 +2430,12 @@ double gmic::mp_store(const double *const ptrs, const unsigned int siz,
                       const bool is_compressed, const char *const str,
                       void *const p_list, const T& pixel_type) {
   cimg::unused(pixel_type);
+  char varname[256], end;
+  if (!(cimg_sscanf(str,"%255[a-zA-Z0-9_]%c",&(*varname = 0),&end)==1 &&
+        (*varname<'0' || *varname>'9')))
+    throw CImgArgumentException("[" cimg_appname "_math_parser] CImg<%s>: Function 'store()': "
+                                "Invalid variable name '%s'.",
+                                cimg::type<T>::string(),str);
   cimg::mutex(24);
   try {
     const CImg<void*> gr = current_run("Function 'store()'",p_list);
@@ -2441,27 +2443,18 @@ double gmic::mp_store(const double *const ptrs, const unsigned int siz,
       {
         gmic &gmic_instance = *(gmic*)gr[0];
         const unsigned int *const variable_sizes = (const unsigned int*)gr[5];
-        CImg<char> _varname(256);
-        char *const varname = _varname.data(), end;
+        CImgList<T> g_list;
+        const unsigned int rsiz = w*h*d*s;
+        if (rsiz<=siz) CImg<T>(ptrs,w,h,d,s).move_to(g_list);
+        else CImg<T>(ptrs,siz,1,1,1).resize(w,h,d,s,-1).move_to(g_list);
 
-        if (cimg_sscanf(str,"%255[a-zA-Z0-9_]%c",&(*varname = 0),&end)==1 &&
-            (*varname<'0' || *varname>'9')) {
-          CImgList<T> g_list;
-          const unsigned int rsiz = w*h*d*s;
-          if (rsiz<=siz) CImg<T>(ptrs,w,h,d,s).move_to(g_list);
-          else CImg<T>(ptrs,siz,1,1,1).resize(w,h,d,s,-1).move_to(g_list);
-
-          CImg<char> name = CImg<char>::string(varname);
-          name.resize(name.width() + 4,1,1,1,0,0,1);
-          name[0] = 'G'; name[1] = 'M'; name[2] = 'Z'; name[3] = 0;
-          name.unroll('y').move_to(g_list);
-          g_list.get_serialize(is_compressed,(unsigned int)(9 + std::strlen(varname))).move_to(name);
-          cimg_snprintf(name,name._height,"%c*store/%s",gmic_store,_varname.data());
-          gmic_instance.set_variable(_varname.data(),name,variable_sizes);
-        } else
-          throw CImgArgumentException("[" cimg_appname "_math_parser] CImg<%s>: Function 'store()': "
-                                      "Invalid variable name '%s'.",
-                                      cimg::type<T>::string(),str);
+        CImg<char> name = CImg<char>::string(varname);
+        name.resize(name.width() + 4,1,1,1,0,0,1);
+        name[0] = 'G'; name[1] = 'M'; name[2] = 'Z'; name[3] = 0;
+        name.unroll('y').move_to(g_list);
+        g_list.get_serialize(is_compressed,(unsigned int)(9 + std::strlen(varname))).move_to(name);
+        cimg_snprintf(name,name._height,"%c*store/%s",gmic_store,varname);
+        gmic_instance.set_variable(varname,name,variable_sizes);
       }
   } catch (...) { cimg::mutex(24,0); throw; }
   cimg::mutex(24,0);
@@ -3167,7 +3160,7 @@ CImgList<char> gmic::command_line_to_CImgList(const char *const command_line) {
         }
         while (is_blank(*++ptrs)) {} --ptrs; // Remove trailing spaces to next item
       } else {
-        if (c=='$' || c=='{' || c=='}' ||
+        if (c=='$' || c=='{' ||
             (c=='.' &&
              (ptrs==ptrs0 || is_blank(ptrs[-1]) || ptrs[-1]==',') &&
              (!ptrs[1] || is_blank(ptrs[1]) || ptrs[1]==',' ||
