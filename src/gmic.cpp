@@ -6416,7 +6416,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                                        &xcenter,&ycenter,&zcenter,&xstride,&ystride,&zstride,
                                        &xdilation,&ydilation,&zdilation,&xoffset,&yoffset,&zoffset,
                                        &xsize,&ysize,&zsize,&end)==19)) &&
-              (ind=selection2cimg(indices,images.size(),image_names,"correlate")).height()==1 &&
+              (ind=selection2cimg(indices,images.size(),image_names,builtin_command)).height()==1 &&
               boundary<=3 && channel_mode<=3 &&
               xstride>0 && ystride>0 && zstride>0 &&
               (xsize==(int)(~0U>>1) || xsize>=0) &&
@@ -14084,7 +14084,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
       CImg<char> _gmic_selection;
       if (is_verbose) selection2string(selection,0,_gmic_selection);
 
-      char *last_x = std::strrchr(arg_input,'x');
+      char *last_x = *arg_input==gmic_store?0:std::strrchr(arg_input,'x');
       if (last_x && last_x[1]!='+' && cimg_sscanf(last_x + 1,"%d%c",&nb,&end)==1 && nb>0) *last_x = 0;
       else { last_x = 0; nb = 1; }
       unsigned int larg = 0;
