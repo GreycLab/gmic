@@ -3153,7 +3153,7 @@ CImgList<char> gmic::command_line_to_CImgList(const char *const command_line) {
       else if (is_blank(c)) {
         if (is_item) {
           *ptrd = 0;
-          if (is_subst) *(++ptrd) = 1; // Item has to be substituted
+          if (is_subst && !(ptrd - item.data()==1 && *item=='{')) *(++ptrd) = 1; // Item has to be substituted
           CImg<char>(item.data(),(unsigned int)(ptrd - item.data() + 1)).move_to(items);
           ptrd = item.data();
           is_subst = is_item = false;
@@ -3197,7 +3197,7 @@ CImgList<char> gmic::command_line_to_CImgList(const char *const command_line) {
   }
   if (is_item) {
     *ptrd = 0;
-    if (is_subst) *(++ptrd) = 1; // Item has to be substituted
+    if (is_subst && !(ptrd - item.data()==1 && *item=='{')) *(++ptrd) = 1; // Item has to be substituted
     CImg<char>(item.data(),(unsigned int)(ptrd - item.data() + 1)).move_to(items);
   }
   if (is_debug && !is_start) {
