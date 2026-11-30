@@ -7382,7 +7382,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               ((err = sscanf_lfcc(argy,&y,&sepy,&end))==1 || (err==2 && sepy=='%')) &&
               ((err = sscanf_lfcc(argz,&R,&sepz,&end))==1 || (err==2 && sepz=='%')) &&
               (!*argc || (err = sscanf_lfcc(argc,&r,&sepc,&end))==1 || (err==2 && sepc=='%'))) {
-            if (!*argc) r = R;
+            if (!*argc) { r = R; sepc = sepz; }
             print(0,"Draw %s ellipse at (%g%s,%g%s) with radii (%g%s,%g%s) on image%s, "
                   "with orientation %g deg., opacity %g and color (%s).",
                   sep=='x'?"outlined":"filled",
