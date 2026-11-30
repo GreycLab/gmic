@@ -14682,7 +14682,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                       filename0,dx,dy,dz,dc);
 
               if (offset)
-                print(0,"Input raw file '%s' (offset: %lu) with type '%s' at position%s",
+                print(0,"Input raw file '%s' (offset: " cimg_fuint64 ") with type '%s' at position%s",
                       filename0,offset,stype,
                       _gmic_selection.data());
               else
