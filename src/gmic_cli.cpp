@@ -150,14 +150,23 @@ int main(int argc, char **argv) {
     CImg<char>::string("l[] { cli_noarg onfail }").move_to(items);
   else {
     for (int l = 1; l<argc; ++l) { // Split argv as items
-      // Wrap arguments containing spaces in double quotes,
+      // Wrap arguments containing whitespaces in double quotes,
       // ensuring proper space separation during final list flattening.
-      if (std::strchr(argv[l],' ')) {
-        CImg<char>::vector('\"').move_to(items);
-        CImg<char>(argv[l],(unsigned int)std::strlen(argv[l])).move_to(items);
-        CImg<char>::string("\"").move_to(items);
-      } else CImg<char>::string(argv[l]).move_to(items);
-      items.back().back()=' ';
+      bool need_quotes = false;
+      for (const unsigned char *s = (const unsigned char*)argv[l]; *s; ++s)
+        if (*s<=' ') { need_quotes = true; break; }
+      if (need_quotes) {
+        const unsigned int len = (unsigned int)std::strlen(argv[l]);
+        CImg<char> item(len + 3);
+        item[0] = '\"';
+        std::memcpy(item.data() + 1,argv[l],len);
+        item[len + 1] = '\"';
+        item[len + 2] = ' ';
+        item.move_to(items);
+      } else {
+        CImg<char>::string(argv[l]).move_to(items);
+        items.back().back() = ' ';
+      }
     }
 
     // Determine if we are running a .gmic file as a script: 'gmic commands.gmic [arguments]'.
@@ -234,7 +243,7 @@ int main(int argc, char **argv) {
     }
     gmic_instance.run(commands_line.data(),images,image_names);
   } catch (gmic_exception &e) {
-    int error_code = 0;
+    int error_code = -1;
     bool is_error_code = false;
 
     const char
@@ -280,8 +289,9 @@ int main(int argc, char **argv) {
         } catch (...) { // Fallback in case the overloaded version of 'help' crashed
           cimg_snprintf(tmp_line,tmp_line.width(),"help \"%s\"",e.command());
           images.assign().insert(gmic::stdlib);
-          image_names.assign();
-          gmic(tmp_line,images,image_names);
+          image_names.assign().insert(CImg<char>::string("stdlib"));
+          try { gmic(tmp_line,images,image_names); }
+          catch (...) { }
         }
       } else {
         std::fprintf(cimg::output(),"\n\n");
