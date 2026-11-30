@@ -3903,7 +3903,7 @@ gmic& gmic::add_commands(const char *const data_commands, const char *const comm
   } catch (...) { cimg::mutex(23,0); throw; }
   cimg::mutex(23,0);
   return *this;
-}
+ }
 
 // Add commands from a file.
 //---------------------------
@@ -3919,20 +3919,25 @@ gmic& gmic::add_commands(std::FILE *const file, const char *const command_file, 
     add_commands(buffer.data(),command_file,add_debug_info,count_new,count_replaced,is_main_);
   } catch (...) { // If failed, read as a text file
     std::rewind(file);
-    std::fseek(file,0,SEEK_END);
-    const cimg_long siz = std::ftell(file);
-    std::rewind(file);
-    if (siz>0) {
-      CImg<char> buffer((unsigned int)siz + 1);
-      const size_t nread = std::fread(buffer.data(),sizeof(char),(size_t)siz,file);
-      if (nread) {
-        buffer[nread] = 0;
+    if (!std::fseek(file,0,SEEK_END)) {
+      const cimg_long siz = std::ftell(file);
+      std::rewind(file);
+      if (siz>0) {
+        if ((cimg_ulong)siz>=(cimg_ulong)~0U)
+          error(true,"Unable to read commands from file '%s' (file too large or is a directory).",
+                command_file?command_file:"(unknown)");
+        CImg<char> buffer((unsigned int)siz + 1);
+        const size_t nread = std::fread(buffer.data(),sizeof(char),(size_t)siz,file);
+        if (nread) {
+          buffer[nread] = 0;
+          add_commands(buffer.data(),command_file,add_debug_info,count_new,count_replaced,is_main_);
+        }
         add_commands(buffer.data(),command_file,add_debug_info,count_new,count_replaced,is_main_);
       }
     }
   }
   return *this;
-}
+ }
 
 // Return subset indices from a selection string, as a 1-column vector.
 //---------------------------------------------------------------------
