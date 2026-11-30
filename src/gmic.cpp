@@ -4376,7 +4376,7 @@ gmic& gmic::_gmic(const char *const command_line,
     ",zlib"
 #endif
     "";
-  set_variable("_flags",0,s_flags + 1);
+  set_variable("_flags",0,*s_flags?s_flags + 1:"");
 
   // Call G'MIC interpreter.
   const CImgList<char> items = command_line?command_line_to_CImgList(command_line):CImgList<char>::empty();
