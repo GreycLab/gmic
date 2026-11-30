@@ -13178,9 +13178,13 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                     Com,is_continue?"to next iteration of ":"");
               for (nb_levels = 1; nb_levels && position<command_line.size(); ++position) {
                 it = command_line[position];
-                it+=*it=='-';
-                if (!std::strcmp("do",it)) ++nb_levels;
-                else if (!std::strcmp("while",it)) --nb_levels;
+                if (*it==1)
+                  is_debug_info|=get_debug_info(command_line[position].data(),next_debug_line,next_debug_filename);
+                else {
+                  it+=*it=='-';
+                  if (!std::strcmp("do",it)) ++nb_levels;
+                  else if (!std::strcmp("while",it)) --nb_levels;
+                }
               }
               callstack_ind = callstack_do;
               stb = "do"; ste = "while";
@@ -13249,7 +13253,12 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               --position;
             } else {
               callstack.remove(callstack_ind,callstack.size() - 1);
-              if (callstack_do) { --nb_dowhiles; ++position; }
+              if (callstack_do) {
+                --nb_dowhiles;
+                while (position<command_line.size() && *command_line[position]==1)
+                  is_debug_info|=get_debug_info(command_line[position++].data(),next_debug_line,next_debug_filename);
+                if (position<command_line.size()) ++position;
+              }
               else if (callstack_repeat) --nb_repeatdones;
               else --nb_fordones;
             }
