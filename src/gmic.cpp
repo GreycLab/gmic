@@ -1023,8 +1023,8 @@ CImg<T>& inpaint_patch(const CImg<t>& mask, const unsigned int patch_size=11,
   if (!is_mask_found) return *this;
   xm0 = xm0>2?xm0 - 2:0;
   ym0 = ym0>2?ym0 - 2:0;
-  xm1 = xm1<_width - 3?xm1 + 2:_width - 1;
-  ym1 = ym1<_height - 3?ym1 + 2:_height - 1;
+  xm1 = _width>3 && xm1<_width - 3?xm1 + 2:_width - 1;
+  ym1 = _height>3 && ym1<_height - 3?ym1 + 2:_height - 1;
   int ox = (int)xm0, oy = (int)ym0;
   unsigned int dx = xm1 - xm0 + 1U, dy = ym1 - ym0 + 1U;
 
