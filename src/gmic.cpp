@@ -2950,7 +2950,7 @@ CImg<char> gmic_getenv(const char *const varname) {
           // Convert the returned value from UTF-16 to UTF-8.
           const int utf8Length = WideCharToMultiByte(CP_UTF8,0,wideValue,wideValueLength,0,0,0,0);
           if (utf8Length) {
-            utf8Buffer.assign(utf8Length + 1);
+            utf8Buffer.assign(utf8Length);
             if (WideCharToMultiByte(CP_UTF8,0,wideValue,wideValueLength,utf8Buffer,utf8Length,0,0)) {
               return utf8Buffer;
             }
@@ -4404,8 +4404,10 @@ CImg<char> gmic::substitute_item(const char *const source,
                                  const unsigned int *const variable_sizes,
                                  const CImg<unsigned int> *const command_selection,
                                  const bool is_image_expr) {
-  if (!source) return CImg<char>();
-  CImg<char> substituted_items(512), inbraces, substr(257), vs;
+  CImg<char> substituted_items;
+  if (!source) return substituted_items;
+  substituted_items.assign(512);
+  CImg<char> inbraces, substr(257), vs;
   CImg<unsigned int> _ind;
   const char dot = is_image_expr?'.':0;
   char *ptr_sub = substituted_items.data();
@@ -5047,7 +5049,10 @@ CImg<char> gmic::substitute_item(const char *const source,
       } else CImg<char>::append_string_to(*(nsource++),substituted_items,ptr_sub);
     }
   *ptr_sub = 0;
-  return CImg<char>(substituted_items.data(),(unsigned int)(ptr_sub - substituted_items.data() + 1));
+  const unsigned int len = (unsigned int)(ptr_sub - substituted_items.data() + 1);
+  if (substituted_items._width - len>512) substituted_items.resize(len,1,1,1,0);
+  else substituted_items._width = len;
+  return substituted_items;
 }
 
 // Main parsing procedures.
