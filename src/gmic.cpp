@@ -7687,11 +7687,13 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             mode = (unsigned int)(*argument - '0');
             argument+=2;
           }
+          name.assign(argument,(unsigned int)std::strlen(argument) + 1);
+          strreplace_fw(name);
           const unsigned int _mode = mode%3;
           print(0,"Get list of %s from location '%s'.",
                 _mode==0?"files":_mode==1?"folders":"files and folders",
-                argument);
-          g_list_c = cimg::files(argument,true,_mode,mode>=3);
+                name.data());
+          g_list_c = cimg::files(name,true,_mode,mode>=3);
           cimglist_for(g_list_c,l) {
             strreplace_bw(g_list_c[l]);
             g_list_c[l].back() = ',';
@@ -9750,7 +9752,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               vertices.assign(img,false);
               try {
                 vertices.CImg3dtoobject3d(primitives,g_list_f,opacities,false).
-                  save_off(primitives,g_list_f,selection.height()==1?_filename.data():formula);
+                  save_off(primitives,g_list_f,selection.height()==1?filename:formula);
               } catch (CImgException&) {
                 if (!vertices.is_CImg3d(true,&(*gmic_use_message = 0)))
                   error(true,0,0,
