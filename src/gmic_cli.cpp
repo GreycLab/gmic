@@ -243,7 +243,7 @@ int main(int argc, char **argv) {
     }
     gmic_instance.run(commands_line.data(),images,image_names);
   } catch (gmic_exception &e) {
-    int error_code = 0;
+    int error_code = -1;
     bool is_error_code = false;
 
     const char
@@ -289,8 +289,9 @@ int main(int argc, char **argv) {
         } catch (...) { // Fallback in case the overloaded version of 'help' crashed
           cimg_snprintf(tmp_line,tmp_line.width(),"help \"%s\"",e.command());
           images.assign().insert(gmic::stdlib);
-          image_names.assign();
-          gmic(tmp_line,images,image_names);
+          image_names.assign().insert(CImg<char>::string("stdlib"));
+          try { gmic(tmp_line,images,image_names); }
+          catch (...) { }
         }
       } else {
         std::fprintf(cimg::output(),"\n\n");
