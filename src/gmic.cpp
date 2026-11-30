@@ -1571,7 +1571,7 @@ CImg<T>& operator_muleq(const char *const expression, CImgList<T> &images) {
 }
 
 template<typename t>
-CImg<T> operator_muleq(const CImg<t>& img) {
+CImg<T>& operator_muleq(const CImg<t>& img) {
   // Manage special case of pointwise matrix multiplication of vector-valued images.
   if (img._spectrum>1 && _width==img._spectrum && _depth==1 && _spectrum==1) {
     if (img.size()<~0U) { // Do it all in one step
@@ -2404,7 +2404,7 @@ double gmic::mp_run(char *const str, void *const p_mp, const T& pixel_type) {
     p_gmic_instance->_run(p_gmic_instance->command_line_to_CImgList(gmic::strreplace_fw(str)),nposition,
                           images,image_names,
                           parent_images,parent_image_names,is_parallel_run?0:variable_sizes,
-                          0,0,command_selection,false);
+                          0,0,command_selection,is_parallel_run);
   } catch (gmic_exception &e) {
     CImg<char>::string(e.what()).move_to(is_error);
   } catch (...) {
@@ -5132,6 +5132,28 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
     }
   if (ind_run==~0U) { ind_run = grl._width; curr_gr[7] = get_tid(); grl.insert(curr_gr); } // Insert new run
   cimg::mutex(24,0);
+
+  struct _gmic_run_guard {
+    CImgList<void*> &grl;
+    void *const instance;
+    CImg<void*> &prev_gr;
+    const unsigned int ind_run;
+    const bool push_new_run;
+    _gmic_run_guard(CImgList<void*> &_grl, void *const _instance, CImg<void*> &_prev_gr,
+                    const unsigned int _ind_run, const bool _push_new_run):
+      grl(_grl),instance(_instance),prev_gr(_prev_gr),ind_run(_ind_run),push_new_run(_push_new_run) {}
+    ~_gmic_run_guard() {
+      cimg::mutex(24);
+      for (int k = grl.width() - (ind_run<grl._width?0:1); k>=0; --k) {
+        const int _k = k>=grl.width()?ind_run:k;
+        if (_k<grl.width()) {
+          CImg<void*> &gr = grl[_k];
+          if (gr && gr[0]==instance) { if (push_new_run || !prev_gr) grl.remove(_k); else gr.swap(prev_gr); break; }
+        }
+      }
+      cimg::mutex(24,0);
+    }
+  } gr_guard(grl,(void*)this,prev_gr,ind_run,push_new_run);
 
   typedef typename cimg::superset<T,float>::type Tfloat;
   typedef typename cimg::superset<T,cimg_long>::type Tlong;
@@ -15181,17 +15203,6 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
     if (next_debug_line!=~0U) { debug_line = next_debug_line; next_debug_line = ~0U; }
     if (next_debug_filename!=~0U) { debug_filename = next_debug_filename; next_debug_filename = ~0U; }
   }
-
-  // Remove/modify current run from managed list of gmic runs.
-  cimg::mutex(24);
-  for (int k = grl.width() - (ind_run<grl._width?0:1); k>=0; --k) {
-    const int _k = k>=grl.width()?ind_run:k; // First try is 'ind_run' if defined
-    if (_k<grl.width()) {
-      CImg<void*> &gr = grl[_k];
-      if (gr && gr[0]==this) { if (push_new_run) grl.remove(_k); else gr = prev_gr; break; }
-    }
-  }
-  cimg::mutex(24,0);
   return *this;
 }
 
