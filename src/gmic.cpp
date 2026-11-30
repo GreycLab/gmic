@@ -13783,10 +13783,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               }
               ++verbosity;
 
+              cimg::mutex(27);
               g_list.move_to(images,~0U);
               cimglist_for(g_list_c,l) g_list_c[l].get_copymark().move_to(g_list_c[l]);
-
               g_list_c.move_to(image_names,~0U);
+              cimg::mutex(27,0);
             } else { // Call to 'command'
               cimg::mutex(27);
               cimg_forY(selection,l) {
@@ -13824,12 +13825,13 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               ++verbosity;
               if (run_main_) { --verbosity; run_main_ = false; }
 
+              cimg::mutex(27);
               const unsigned int nb = std::min((unsigned int)selection.height(),g_list.size());
               if (nb>0) {
                 for (unsigned int i = 0; i<nb; ++i) {
                   uind = selection[i];
                   if (images[uind].is_shared()) {
-                    images[uind] = g_list[i];
+                    try { images[uind] = g_list[i]; } catch (CImgException&) { cimg::mutex(27,0); throw; }
                     g_list[i].assign();
                   } else images[uind].swap(g_list[i]);
                   image_names[uind].swap(g_list_c[i]);
@@ -13844,6 +13846,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 g_list_c.move_to(image_names,uind0);
                 g_list.move_to(images,uind0);
               }
+              cimg::mutex(27,0);
             }
             if (!run_sharedvar_command)
               for (unsigned int l = 0; l<gmic_varslots/2; ++l) if (variables[l]->size()>nvariable_sizes[l]) {
