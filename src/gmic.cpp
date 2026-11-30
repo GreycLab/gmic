@@ -1416,11 +1416,11 @@ CImg<T>& operator_andeq(const char *const expression, CImgList<T> &images) {
   return operator&=((+*this)._fill(expression,true,3,&images,"operator&=",this,0));
 }
 
-CImg<T>& operator_brseq(const char *const expression, CImgList<T> &images) {
+CImg<T>& operator_blseq(const char *const expression, CImgList<T> &images) {
   return operator<<=((+*this)._fill(expression,true,3,&images,"operator<<=",this,0));
 }
 
-CImg<T>& operator_blseq(const char *const expression, CImgList<T> &images) {
+CImg<T>& operator_brseq(const char *const expression, CImgList<T> &images) {
   return operator>>=((+*this)._fill(expression,true,3,&images,"operator>>=",this,0));
 }
 
