@@ -3927,8 +3927,9 @@ gmic& gmic::add_commands(std::FILE *const file, const char *const command_file, 
     std::rewind(file);
     if (siz>0) {
       CImg<char> buffer((unsigned int)siz + 1);
-      if (std::fread(buffer.data(),sizeof(char),siz,file)) {
-        buffer[siz] = 0;
+      const size_t nread = std::fread(buffer.data(),sizeof(char),(size_t)siz,file);
+      if (nread) {
+        buffer[nread] = 0;
         add_commands(buffer.data(),command_file,add_debug_info,count_new,count_replaced,is_main_);
       }
     }
@@ -5257,11 +5258,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
         print(0,"Start G'MIC interpreter (v.%u.%u.%u, debug mode).\n",
               gmic_version/100,(gmic_version/10)%10,gmic_version%10);
         debug("Initial command line: '%s'.",starting_command_line);
+        is_start = false;
         command_line_to_CImgList(starting_command_line); // Do it twice, when debug enabled
       }
       nb_carriages_default = 2;
       debug("%sEnter scope '%s/'.%s",cimg::t_bold(),callstack.back().data(),cimg::t_normal());
-      is_start = false;
     }
 
     const int starting_verbosity = verbosity;
@@ -6314,7 +6315,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   arg_command_text,
                   add_debug_info?", with debug info":"");
             try {
-              file = cimg::std_fopen(cimg::load_network(arg_command,gmic_use_argx,network_timeout,true),"r");
+              file = cimg::std_fopen(cimg::load_network(arg_command,gmic_use_argx,network_timeout,true),"rb");
             } catch (...) {
               file = 0;
             }
