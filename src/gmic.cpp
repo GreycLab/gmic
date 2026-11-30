@@ -8758,13 +8758,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 is_debug_info|=get_debug_info(command_line[position].data(),next_debug_line,next_debug_filename);
               else {
                 _is_get = *it=='+';
-                if (*it==1)
-                  is_debug_info|=get_debug_info(command_line[position].data(),next_debug_line,next_debug_filename);
-                else {
-                  it+=(_is_get || *it=='-');
-                  gmic_if_flr ++nb_levels; gmic_elif_flr --nb_levels;
-                  else if (!_is_get && nb_levels==1 && !std::strcmp("onfail",it)) break;
-                }
+                it+=(_is_get || *it=='-');
+                gmic_if_flr ++nb_levels; gmic_elif_flr --nb_levels;
+                else if (!_is_get && nb_levels==1 && !std::strcmp("onfail",it)) break;
               }
             }
             if (nb_levels==1 && position<command_line.size()) { // Onfail block found
