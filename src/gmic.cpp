@@ -10675,12 +10675,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                     *color?color:"default");
             p_color = color;
           } else if (cimg_sscanf(argument,"%d%c",
-                                 &nb_vertices,&end)==2 && nb_vertices>=1) {
+                                 &nb_vertices,&end)==2 && end==',' && nb_vertices>=1) {
             const char
-              *nargument = argument + cimg_snprintf(name,name.width(),"%d",nb_vertices) + 1,
+              *nargument = std::strchr(argument,',') + 1,
               *const eargument = argument + std::strlen(argument);
-            name.assign(256);
-            sepx = sepy = *name = 0;
+            sepx = sepy = 0;
             vertices.assign(nb_vertices,2,1,1,0);
             percents.assign(nb_vertices,2,1,1,0);
             double x0 = 0, y0 = 0;
