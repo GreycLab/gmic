@@ -3505,7 +3505,7 @@ CImg<char> gmic::get_variable(const char *const name,
   // Get variable value.
   CImg<char> res;
   if (ind!=~0U) { // Regular variable name
-    res.assign(vars[ind],true);
+    res.assign(vars[ind],!is_thread_global);
     if (varlength) *varlength = varlengths[ind];
     if (ind!=vars._width - 1) { // Modify slot position of variable to make it more accessible next time
       const unsigned int indm = (vars._width + ind)/2;
