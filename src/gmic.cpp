@@ -4995,42 +4995,52 @@ CImg<char> gmic::substitute_item(const char *const source,
         }
         nsource+=l_name;
 
-        // Substitute '$name' and '${name}' -> Variable, image index or environment variable.
-      } else if (!is_2dollars &&
-                 (((is_braces && cimg_sscanf(inbraces,"%255[a-zA-Z0-9_]",
-                                             substr.data())==1) &&
-                   !inbraces[std::strlen(substr)]) ||
-                  (cimg_sscanf(nsource + 1,"%255[a-zA-Z0-9_]",substr.data())==1)) &&
-                 (*substr<'0' || *substr>'9')) {
-        const CImg<char>& name = is_braces?inbraces:substr;
-
-        unsigned int l_value = 0;
-        CImg<char> value = get_variable(name,variable_sizes,&image_names,&l_value);
-        const unsigned int l_name = is_braces?l_inbraces + 3:(unsigned int)std::strlen(name) + 1;
-        if (value) CImg<char>(value.data(),l_value,1,1,1,true).append_string_to(substituted_items,ptr_sub);
-        nsource+=l_name;
-
-        // Substitute '${"command"}' -> Status value after command execution.
-      } else if (!is_2dollars && is_braces) {
-        nsource+=l_inbraces + 3;
-        if (l_inbraces>0) {
-          const CImgList<char>
-            ncommand_line = command_line_to_CImgList(strreplace_fw(inbraces));
-          unsigned int nposition = 0;
-          CImg<char>::string("*substitute").move_to(callstack);
-          const unsigned int psize = images.size();
-          _run(ncommand_line,nposition,images,image_names,parent_images,parent_image_names,
-               variable_sizes,0,inbraces,command_selection,false);
-          if (images.size()!=psize)
-            error(true,0,0,
-                  "Item substitution '${\"%s\"}': Running pipeline incorrectly changed the number of images "
-                  "(from %u to %u).",
-                  cimg::strellipsize(inbraces,64,false),psize,images.size());
-          callstack.remove();
-          is_return = false;
+        // Substitute '$name', '${name}' or '${"command"}'.
+      } else if (!is_2dollars) {
+        bool is_varname = false;
+        unsigned int l_var = 0;
+        if (is_braces) {
+          const char *const p = inbraces.data();
+          if (cimg::is_varchar(*p) && (*p<'0' || *p>'9')) {
+            while (l_var<255 && cimg::is_varchar(p[l_var])) ++l_var;
+            is_varname = !p[l_var];
+          }
+        } else {
+          const char *const p = nsource + 1;
+          char *const pd = substr.data();
+          if (cimg::is_varchar(*p) && (*p<'0' || *p>'9')) {
+            while (l_var<255 && cimg::is_varchar(p[l_var])) { pd[l_var] = p[l_var]; ++l_var; }
+            pd[l_var] = 0;
+            is_varname = true;
+          }
         }
-        if (status.width()>1)
-          CImg<char>::append_string_to(status,substituted_items,ptr_sub);
+        if (is_varname) {
+          const CImg<char>& name = is_braces?inbraces:substr;
+          unsigned int l_value = 0;
+          CImg<char> value = get_variable(name,variable_sizes,&image_names,&l_value);
+          if (value) CImg<char>(value.data(),l_value,1,1,1,true).append_string_to(substituted_items,ptr_sub);
+          nsource+=is_braces?l_inbraces + 3:l_var + 1;
+        } else if (is_braces) {
+          nsource+=l_inbraces + 3;
+          if (l_inbraces>0) {
+            const CImgList<char>
+              ncommand_line = command_line_to_CImgList(strreplace_fw(inbraces));
+            unsigned int nposition = 0;
+            CImg<char>::string("*substitute").move_to(callstack);
+            const unsigned int psize = images.size();
+            _run(ncommand_line,nposition,images,image_names,parent_images,parent_image_names,
+                 variable_sizes,0,inbraces,command_selection,false);
+            if (images.size()!=psize)
+              error(true,0,0,
+                    "Item substitution '${\"%s\"}': Running pipeline incorrectly changed the number of images "
+                    "(from %u to %u).",
+                    cimg::strellipsize(inbraces,64,false),psize,images.size());
+            callstack.remove();
+            is_return = false;
+          }
+          if (status.width()>1)
+            CImg<char>::append_string_to(status,substituted_items,ptr_sub);
+        } else CImg<char>::append_string_to(*(nsource++),substituted_items,ptr_sub);
 
         // Replace '$' by itself.
       } else CImg<char>::append_string_to(*(nsource++),substituted_items,ptr_sub);
