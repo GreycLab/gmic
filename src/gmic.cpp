@@ -11756,6 +11756,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                      value0>=0 && dl>0 && (da>0 || (da==0 && sep0!='%')) && gauss_prec>0 && interpolation<=2 &&
                      is_fast_approximation<=1) {
             const CImg<T> tensors = gmic_image_arg(*ind);
+            if (!*argx) value0 = 60;
             if (da>0)
               print(0,
                     "Smooth image%s anisotropically, with tensor field [%u], amplitude %g%s, "
@@ -11773,6 +11774,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                     gmic_selection.data(),
                     *ind,(int)value0,dl);
             }
+            if (sep0=='%') value0 = -value0;
             cimg_forY(selection,l)
               gmic_apply(blur_anisotropic(tensors,(float)value0,dl,da,gauss_prec,interpolation,
                                           is_fast_approximation),true);
