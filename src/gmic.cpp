@@ -13458,10 +13458,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
 
           if (is_command) {
             bool has_arguments = false, _is_noarg = false;
-            CImg<char> substituted_command(1024);
+            const CImg<char>& _command_code = commands[hash_custom][ind_custom];
+            CImg<char> substituted_command(_command_code._width + 256U);
             const char
-              *const command_code = commands[hash_custom][ind_custom].data(),
-              *const command_code_back = &commands[hash_custom][ind_custom].back(),
+              *const command_code = _command_code.data(),
+              *const command_code_back = &_command_code.back(),
               *const command_name = is_specialized_get?_command:command;
             char *ptr_sub = substituted_command.data();
             *ptr_sub = 0;
