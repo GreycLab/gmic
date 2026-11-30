@@ -12831,7 +12831,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               print(0,"Warp image%s with %s-%s displacement field [%u], %s interpolation, "
                     "%s boundary conditions.",
                     gmic_selection.data(),
-                    mode<=2?"backward":"forward",(mode%2)?"relative":"absolute",
+                    mode<=1?"backward":"forward",(mode%2)?"relative":"absolute",
                     *ind,
                     interpolation==2?"cubic":interpolation==1?"linear":"nearest-neighbor",
                     boundary==0?"dirichlet":boundary==1?"neumann":boundary==2?"periodic":"mirror");
@@ -12840,7 +12840,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               print(0,"Warp image%s with %s-%s displacement field [%u], %s interpolation, "
                     "%s boundary conditions and %d frames.",
                     gmic_selection.data(),
-                    mode<=2?"backward":"forward",(mode%2)?"relative":"absolute",
+                    mode<=1?"backward":"forward",(mode%2)?"relative":"absolute",
                     *ind,
                     interpolation==2?"cubic":interpolation==1?"linear":"nearest-neighbor",
                     boundary==0?"dirichlet":boundary==1?"neumann":boundary==2?"periodic":"mirror",
