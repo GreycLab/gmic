@@ -9159,19 +9159,12 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             print(0,"Move image%s to position %d.",
                   gmic_selection.data(),
                   iind0);
-            CImgList<T> _images, nimages;
-            CImgList<char> _image_names, nimage_names;
-            if (is_get) {
-              _images.insert(images.size());
-              // Copy original list while preserving shared state of each item.
-              cimglist_for(_images,l) _images[l].assign(images[l],images[l].is_shared());
-              _image_names.assign(image_names);
-            }
+            CImgList<T> nimages;
+            CImgList<char> nimage_names;
             nimages.insert(selection.height());
             cimg_forY(selection,l) {
               uind = selection[l];
-              if (is_get) images[uind].move_to(nimages[l]);
-              else images[uind].swap(nimages[l]);
+              images[uind].swap(nimages[l]);
               // Empty shared image as a special item to be removed later.
               images[uind]._is_shared = true;
               image_names[uind].move_to(nimage_names);
@@ -9182,18 +9175,6 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             cimglist_for(images,l) if (!images[l] && images[l].is_shared()) { // Remove special items
               images.remove(l);
               image_names.remove(l--);
-            }
-            if (is_get) {
-              cimglist_for(images,l) { // Replace shared items by non-shared ones for a get version
-                if (images[l].is_shared()) {
-                  CImg<T> tmp;
-                  (images[l].move_to(tmp)).swap(images[l]);
-                }
-                image_names[l].get_copymark().move_to(image_names[l]);
-              }
-              images.insert(_images.size(),0);
-              cimglist_for(_images,l) images[l].swap(_images[l]);
-              _image_names.move_to(image_names,0);
             }
           } else arg_error(builtin_command);
           is_change = true;
