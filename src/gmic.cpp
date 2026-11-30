@@ -8883,7 +8883,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               remove_images(images,image_names,selection,nb,selection.height() - 1);
             else if (g_list) {
               const unsigned int uind0 = selection?selection.back() + 1:images.size();
-              images.insert(g_list,uind0);
+              images.insert(g_list.size(),uind0);
+              cimglist_for(g_list,k) {
+                if (g_list[k].is_shared()) images[uind0 + k].assign(g_list[k],false);
+                else g_list[k].move_to(images[uind0 + k]);
+              }
               g_list_c.move_to(image_names,uind0);
             }
           }
