@@ -13746,6 +13746,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             const unsigned int
               previous_debug_filename = debug_filename,
               previous_debug_line = debug_line;
+            const bool previous_is_debug_info = is_debug_info;
             CImg<char>::string(command_names[hash_custom][ind_custom]).move_to(callstack);
 
             if (is_get) { // Call to '+command'
@@ -13840,6 +13841,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             callstack.remove();
             debug_filename = previous_debug_filename;
             debug_line = previous_debug_line;
+            is_debug_info = previous_is_debug_info;
             is_return = false;
             g_list.assign();
             g_list_c.assign();
