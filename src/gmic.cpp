@@ -1286,6 +1286,7 @@ CImg<T>& inpaint_patch(const CImg<t>& mask, const unsigned int patch_size=11,
     }
 
     // Generate map of local blending amplitudes.
+    CImg<T> result = _inpaint_patch_crop(ox,oy,ox + dx - 1,oy + dy - 1,0);
     CImg<floatT> blend_map(dx,dy,1,1,0);
     CImg_3x3(I,float);
     cimg_for3XY(offsets,x,y) if (mask(x + ox,y + oy)) {
@@ -1297,7 +1298,7 @@ CImg<T>& inpaint_patch(const CImg<t>& mask, const unsigned int patch_size=11,
         ion = std::sqrt(iox*iox + ioy*ioy);
       float iin = 0;
       cimg_forC(*this,c) {
-        cimg_get3x3(*this,x,y,0,c,I,float);
+        cimg_get3x3(result,x,y,0,c,I,float);
         const float
           iix = (float)std::max(Inc - Icc,Icc - Ipc),
           iiy = (float)std::max(Icn - Icc,Icc - Icp);
@@ -1313,7 +1314,6 @@ CImg<T>& inpaint_patch(const CImg<t>& mask, const unsigned int patch_size=11,
     if (bm==bM) blend_map.fill((float)blend_scales);
 
     // Generate blending scales.
-    CImg<T> result = _inpaint_patch_crop(ox,oy,ox + dx - 1,oy + dy - 1,0);
     for (unsigned int blend_iter = 1; blend_iter<=blend_scales; ++blend_iter) {
       const unsigned int
         _blend_width = blend_iter*blend_size/blend_scales,
@@ -4047,10 +4047,10 @@ CImg<unsigned int> gmic::selection2cimg(const char *const string, const unsigned
   unsigned int uind0, uind1, ustep, siz, off;
 
   if (res) {
-    if (!is_inverse && res.height()==1) { // Single interval: optimized code
+    if (!is_inverse && nb_intervals==1) { // Single interval: optimized code
       uind0 = res[0]; uind1 = res[1]; ustep = res[2]; siz = (uind1 - uind0)/ustep + 1;
-      res.assign(1,siz); off = 0;
-      for (unsigned int uind = uind0; uind<=uind1; uind+=ustep) res[off++] = uind;
+      res.assign(1,siz);
+      for (unsigned int k = 0, uind = uind0; k<siz; ++k, uind+=ustep) res[k] = uind;
     } else if (is_inverse) {
       is_selected.assign(1,index_end,1,1,1);
       for (unsigned int y = 0; y<nb_intervals; ++y) {
