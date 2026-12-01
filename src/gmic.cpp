@@ -5379,7 +5379,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           break;
         }
       else if (item0 && item1 && _gmic_eok(2)) {
-        switch(item0) { // Command has length 2
+        switch (item0) { // Command has length 2
         case '!' : // '!='
           if (item1=='=') { id_builtin_command = id_neq; }
           break;
