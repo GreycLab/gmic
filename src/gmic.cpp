@@ -78,12 +78,13 @@ static const char *storage_type(const CImgList<T>& images, const bool allow_bool
       if (val>iM) iM = val;
     }
   }
-  if (is_int) {
+  if (is_int && im<=iM) { // 'im>iM' means that no value has been read (empty images).
     if (allow_bool && im==0 && iM==1) return "bool";
     else if (im>=0) {
-      if ((cimg_uint64)iM<(1U<<8)) return "uint8";
-      else if ((cimg_uint64)iM<(1U<<16)) return "uint16";
-      else if ((cimg_uint64)iM<((cimg_uint64)1<<32)) return "uint32";
+      // Compare as 'double': casting a huge or infinite float to 'cimg_uint64' is undefined behavior.
+      if ((double)iM<256.) return "uint8";
+      else if ((double)iM<65536.) return "uint16";
+      else if ((double)iM<4294967296.) return "uint32";
     } else {
       if (im>=-(1<<7) && iM<(1<<7) && cimg::type<char>::min()<0) return "int8";
       else if (im>=-(1<<15) && iM<(1<<15)) return "int16";
@@ -262,7 +263,9 @@ CImg<T> get_copymark() const {
   unsigned int num = 0, fact = 1;
   if (pe>_data + 2) { // Try to find ending number if any
     const char *ppe = pe - 1;
-    while (ppe>_data && *ppe>='0' && *ppe<='9') { num+=fact*(*(ppe--) - '0'); fact*=10; }
+    while (ppe>_data && *ppe>='0' && *ppe<='9' && fact<1000000000U) { // At most 9 digits, to avoid overflow of 'num'
+      num+=fact*(*(ppe--) - '0'); fact*=10;
+    }
     if (ppe>_data && ppe!=pe - 1 && *(ppe - 1)=='_' && *ppe=='c' && ppe[1]!='0') {
       pe = ppe - 1;
     }
@@ -722,21 +725,25 @@ const CImg<T>& gmic_symmetric_eigen(CImg<t>& val, CImg<t>& vec) const {
   if (spectrum()!=3 && spectrum()!=6) return symmetric_eigen(val,vec);
   val.assign(width(),height(),depth(),spectrum()==3?2:3);
   vec.assign(width(),height(),depth(),spectrum()==3?2:6);
-  CImg<t> _val, _vec;
-  cimg_forXYZ(*this,x,y,z) {
-    get_tensor_at(x,y,z).symmetric_eigen(_val,_vec);
-    val.set_vector_at(_val,x,y,z);
-    if (spectrum()==3) {
-      vec(x,y,z,0) = _vec(0,0);
-      vec(x,y,z,1) = _vec(0,1);
-    } else {
-      vec(x,y,z,0) = _vec(0,0);
-      vec(x,y,z,1) = _vec(0,1);
-      vec(x,y,z,2) = _vec(0,2);
+  const bool is_2d_tensor = spectrum()==3; // Pixels are independent: process them in parallel.
+  cimg_pragma_openmp(parallel for cimg_openmp_collapse(2) cimg_openmp_if_size(size(),1024))
+  cimg_forYZ(*this,y,z) {
+    CImg<t> _val, _vec; // Thread-private temporaries, reused along the X-axis
+    cimg_forX(*this,x) {
+      get_tensor_at(x,y,z).symmetric_eigen(_val,_vec);
+      val.set_vector_at(_val,x,y,z);
+      if (is_2d_tensor) {
+        vec(x,y,z,0) = _vec(0,0);
+        vec(x,y,z,1) = _vec(0,1);
+      } else {
+        vec(x,y,z,0) = _vec(0,0);
+        vec(x,y,z,1) = _vec(0,1);
+        vec(x,y,z,2) = _vec(0,2);
 
-      vec(x,y,z,3) = _vec(1,0);
-      vec(x,y,z,4) = _vec(1,1);
-      vec(x,y,z,5) = _vec(1,2);
+        vec(x,y,z,3) = _vec(1,0);
+        vec(x,y,z,4) = _vec(1,1);
+        vec(x,y,z,5) = _vec(1,2);
+      }
     }
   }
   return *this;
@@ -1700,7 +1707,10 @@ CImg<T>& scale_CImg3d(const float sx, const float sy, const float sz) {
                                 cimg_instance,error_message.data());
   const unsigned int nbv = cimg::float2uint((*this)[6]);
   T *ptrd = data() + 8;
-  for (unsigned int j = 0; j<nbv; ++j) { *(ptrd++)*=(T)sx; *(ptrd++)*=(T)sy; *(ptrd++)*=(T)sz; }
+  for (unsigned int j = 0; j<nbv; ++j) {
+    ptrd[0] = (T)(ptrd[0]*sx); ptrd[1] = (T)(ptrd[1]*sy); ptrd[2] = (T)(ptrd[2]*sz);
+    ptrd+=3;
+  }
   return *this;
 }
 
@@ -1716,7 +1726,10 @@ CImg<T>& shift_CImg3d(const float tx, const float ty, const float tz) {
                                 cimg_instance,error_message.data());
   const unsigned int nbv = cimg::float2uint((*this)[6]);
   T *ptrd = data() + 8;
-  for (unsigned int j = 0; j<nbv; ++j) { *(ptrd++)+=(T)tx; *(ptrd++)+=(T)ty; *(ptrd++)+=(T)tz; }
+  for (unsigned int j = 0; j<nbv; ++j) {
+    ptrd[0] = (T)(ptrd[0] + tx); ptrd[1] = (T)(ptrd[1] + ty); ptrd[2] = (T)(ptrd[2] + tz);
+    ptrd+=3;
+  }
   return *this;
 }
 
@@ -2066,31 +2079,29 @@ static unsigned int strescape(const char *const str, char *const res) {
 }
 
 // Return Levenshtein distance between two strings.
-// (adapted from http://rosettacode.org/wiki/Levenshtein_distance#C)
-static int _levenshtein(const char *const s, const char *const t,
-                        CImg<int>& d, const int i, const int j) {
-  const int ls = d.width() - 1, lt = d.height() - 1;
-  if (d(i,j)>=0) return d(i,j);
-  int x;
-  if (i==ls) x = lt - j;
-  else if (j==lt) x = ls - i;
-  else if (s[i]==t[j]) x = _levenshtein(s,t,d,i + 1,j + 1);
-  else {
-    x = _levenshtein(s,t,d,i + 1,j + 1);
-    int y;
-    if ((y=_levenshtein(s,t,d,i,j + 1))<x) x = y;
-    if ((y=_levenshtein(s,t,d,i + 1,j))<x) x = y;
-    ++x;
-  }
-  return d(i,j) = x;
-}
-
+// (iterative version, using a single row of 'min(strlen(s),strlen(t)) + 1' integers:
+//  no recursion, so no stack overflow on long strings, and O(min(n,m)) memory instead of O(n*m)).
 static int levenshtein(const char *const s, const char *const t) {
-  const char *const ns = s?s:"", *const nt = t?t:"";
-  const int ls = (int)std::strlen(ns), lt = (int)std::strlen(nt);
+  const char *ns = s?s:"", *nt = t?t:"";
+  int ls = (int)std::strlen(ns), lt = (int)std::strlen(nt);
   if (!ls) return lt; else if (!lt) return ls;
-  CImg<int> d(1 + ls,1 + lt,1,1,-1);
-  return _levenshtein(ns,nt,d,0,0);
+  if (lt>ls) { const char *const tmp = ns; ns = nt; nt = tmp; const int itmp = ls; ls = lt; lt = itmp; }
+  CImg<int> row(1 + lt);
+  for (int j = 0; j<=lt; ++j) row[j] = j;
+  for (int i = 1; i<=ls; ++i) {
+    int diag = row[0];
+    row[0] = i;
+    const char c = ns[i - 1];
+    for (int j = 1; j<=lt; ++j) {
+      const int up = row[j];
+      int x = diag + (c!=nt[j - 1]);
+      if (row[j - 1] + 1<x) x = row[j - 1] + 1;
+      if (up + 1<x) x = up + 1;
+      row[j] = x;
+      diag = up;
+    }
+  }
+  return row[lt];
 }
 
 // Replace special characters in a string.
@@ -2298,7 +2309,7 @@ double gmic::mp_get(double *const ptrd, const unsigned int siz, const bool to_st
           if (list.size()!=2)
             throw CImgArgumentException("[" cimg_appname "_math_parser] CImg<%s>: Function 'get()': "
                                         "Variable '%s' stores %u images, cannot be returned as a single vector.",
-                                        cimg::type<T>::string(),str,list.size());
+                                        cimg::type<T>::string(),str,list.size()?list.size() - 1:0U);
           dest = list[0].resize(siz,1,1,1,-1);
 
         } else { // Regular string variable
@@ -2334,7 +2345,7 @@ double gmic::mp_set(const double *const ptrs, const unsigned int siz, const char
       cimg_for_inX(s_value,0,s_value.width() - 2,i) s_value[i] = (char)ptrs[i];
       s_value.back() = 0;
     } else { // Value is a scalar
-      s_value.assign(24);
+      s_value.assign(32); // '%.17g' can need up to 24 chars + '\0' (e.g. '-1.2345678901234567e-308')
       cimg_snprintf(s_value,s_value.width(),"%.17g",*ptrs);
     }
     if (*str=='{') CImg<char>::string(s_value).move_to(gmic_instance.status);
@@ -2439,23 +2450,21 @@ double gmic::mp_store(const double *const ptrs, const unsigned int siz,
   cimg::mutex(24);
   try {
     const CImg<void*> gr = current_run("Function 'store()'",p_list);
-    cimg_pragma_openmp(critical(mp_store))
-      {
-        gmic &gmic_instance = *(gmic*)gr[0];
-        const unsigned int *const variable_sizes = (const unsigned int*)gr[5];
-        CImgList<T> g_list;
-        const unsigned int rsiz = w*h*d*s;
-        if (rsiz<=siz) CImg<T>(ptrs,w,h,d,s).move_to(g_list);
-        else CImg<T>(ptrs,siz,1,1,1).resize(w,h,d,s,-1).move_to(g_list);
+    gmic &gmic_instance = *(gmic*)gr[0];
+    const unsigned int *const variable_sizes = (const unsigned int*)gr[5];
+    CImgList<T> g_list;
+    const cimg_ulong rsiz = (cimg_ulong)w*h*d*s; // 64-bit product, to avoid wrap-around
+    if (rsiz<=siz) CImg<T>(ptrs,w,h,d,s).move_to(g_list);
+    else CImg<T>(ptrs,siz,1,1,1).resize(w,h,d,s,-1).move_to(g_list);
 
-        CImg<char> name = CImg<char>::string(varname);
-        name.resize(name.width() + 4,1,1,1,0,0,1);
-        name[0] = 'G'; name[1] = 'M'; name[2] = 'Z'; name[3] = 0;
-        name.unroll('y').move_to(g_list);
-        g_list.get_serialize(is_compressed,(unsigned int)(9 + std::strlen(varname))).move_to(name);
-        cimg_snprintf(name,name._height,"%c*store/%s",gmic_store,varname);
-        gmic_instance.set_variable(varname,name,variable_sizes);
-      }
+    CImg<char> name = CImg<char>::string(varname);
+    name.resize(name.width() + 4,1,1,1,0,0,1);
+    name[0] = 'G'; name[1] = 'M'; name[2] = 'Z'; name[3] = 0;
+    name.unroll('y').move_to(g_list);
+    const unsigned int l_header = (unsigned int)(9 + std::strlen(varname));
+    g_list.get_serialize(is_compressed,l_header).move_to(name);
+    cimg_snprintf(name,l_header,"%c*store/%s",gmic_store,varname);
+    gmic_instance.set_variable(varname,name,variable_sizes);
   } catch (...) { cimg::mutex(24,0); throw; }
   cimg::mutex(24,0);
   return cimg::type<double>::nan();
@@ -2490,6 +2499,7 @@ DWORD WINAPI gmic_parallel(LPVOID arg) {
 static void *gmic_parallel(void *arg) {
 #endif
   _gmic_parallel<T> &st = *(_gmic_parallel<T>*)arg;
+  bool is_failed = false;
   try {
     unsigned int nposition = 0;
     st.gmic_instance->is_debug_info = false;
@@ -2497,13 +2507,19 @@ static void *gmic_parallel(void *arg) {
                            *st.parent_images,*st.parent_image_names,
                            st.variable_sizes,0,0,st.command_selection,true);
   } catch (gmic_exception &e) {
+    is_failed = true;
+    st.exception._command.assign(e._command);
+    st.exception._message.assign(e._message);
+  } catch (...) {
+    is_failed = true;
+    CImg<char>::string("parallel").move_to(st.exception._command);
+    CImg<char>::string("Unknown exception in thread.").move_to(st.exception._message);
+  }
+  if (is_failed) // Ask all other threads to stop
     cimg_forY(*st.gmic_threads,l) {
       cimg_pragma_openmp(atomic write)
       (*st.gmic_threads)[l].gmic_instance->is_abort_thread = true;
     }
-    st.exception._command.assign(e._command);
-    st.exception._message.assign(e._message);
-  }
   return 0;
 }
 
@@ -2678,7 +2694,7 @@ void gmic::wait_threads(void *const p_gmic_threads, const bool try_abort, const 
 #ifdef gmic_is_parallel
   CImg<_gmic_parallel<T> > &gmic_threads = *(CImg<_gmic_parallel<T> >*)p_gmic_threads;
   cimg_forY(gmic_threads,l) {
-    if (try_abort && gmic_threads[l].is_thread_running)
+    if (try_abort && gmic_threads[l].is_thread_running && gmic_threads[l].gmic_instance)
       gmic_threads[l].gmic_instance->is_abort_thread = true;
 
     cimg::mutex(25);
@@ -2693,7 +2709,8 @@ void gmic::wait_threads(void *const p_gmic_threads, const bool try_abort, const 
 #endif // #ifdef gmic_parallel_use_pthread
     } else cimg::mutex(25,0);
 
-    is_change|=gmic_threads[l].gmic_instance->is_change;
+    if (gmic_threads[l].gmic_instance) // Can be null if the thread has not been fully set up
+      is_change|=gmic_threads[l].gmic_instance->is_change;
   }
 #endif // #ifdef gmic_is_parallel
 }
@@ -2958,25 +2975,33 @@ CImg<char> gmic_getenv(const char *const varname) {
   return CImg<char>::string(getenv(varname));
 }
 
+// Get the value of an environment variable, considering an empty value as undefined.
+//-----------------------------------------------------------------------------------
+// (an empty variable would otherwise be a valid but meaningless path, e.g. XDG_CONFIG_HOME="").
+static CImg<char> gmic_getenv_nonempty(const char *const varname) {
+  CImg<char> env = gmic_getenv(varname);
+  if (env && !*env) env.assign();
+  return env;
+}
+
 // Get path to .gmic user file.
 //-----------------------------
 const char* gmic::path_user(const char *const custom_path) {
   static CImg<char> path_user;
-  if (path_user) return path_user;
   cimg::mutex(28);
   if (path_user) { cimg::mutex(28,0); return path_user; }
   CImg<char> env;
   if (custom_path && cimg::is_directory(custom_path))
     CImg<char>::string(custom_path).move_to(env);
-  if (!env) gmic_getenv("GMIC_PATH").move_to(env);
+  if (!env) gmic_getenv_nonempty("GMIC_PATH").move_to(env);
 #if cimg_OS!=2
-  if (!env) gmic_getenv("HOME").move_to(env);
+  if (!env) gmic_getenv_nonempty("HOME").move_to(env);
 #else
-  if (!env) gmic_getenv("USERPROFILE").move_to(env);
+  if (!env) gmic_getenv_nonempty("USERPROFILE").move_to(env);
 #endif
-  if (!env) gmic_getenv("TMP").move_to(env);
-  if (!env) gmic_getenv("TEMP").move_to(env);
-  if (!env) gmic_getenv("TMPDIR").move_to(env);
+  if (!env) gmic_getenv_nonempty("TMP").move_to(env);
+  if (!env) gmic_getenv_nonempty("TEMP").move_to(env);
+  if (!env) gmic_getenv_nonempty("TMPDIR").move_to(env);
   if (!env) CImg<char>::string("").move_to(env);
   path_user.assign(env.width() + 16);
 #if cimg_OS!=2
@@ -2995,7 +3020,6 @@ const char* gmic::path_user(const char *const custom_path) {
 const char* gmic::path_rc(const char *const custom_path) {
   static CImg<char> path_rc;
   CImg<char> path_tmp;
-  if (path_rc) return path_rc;
   cimg::mutex(28);
   if (path_rc) { cimg::mutex(28,0); return path_rc; }
   bool add_gmic_subfolder = true;
@@ -3004,11 +3028,11 @@ const char* gmic::path_rc(const char *const custom_path) {
     CImg<char>::string(custom_path).move_to(env);
     add_gmic_subfolder = false;
   }
-  if (!env) { gmic_getenv("GMIC_PATH").move_to(env); if (env) add_gmic_subfolder = false; }
-  if (!env) gmic_getenv("XDG_CONFIG_HOME").move_to(env);
+  if (!env) { gmic_getenv_nonempty("GMIC_PATH").move_to(env); if (env) add_gmic_subfolder = false; }
+  if (!env) gmic_getenv_nonempty("XDG_CONFIG_HOME").move_to(env);
 #if cimg_OS!=2
   if (!env) {
-    gmic_getenv("HOME").move_to(env);
+    gmic_getenv_nonempty("HOME").move_to(env);
     if (env) {
       path_tmp.assign(env.width() + 16);
       cimg_snprintf(path_tmp,path_tmp._width,"%s/.config",env.data());
@@ -3016,11 +3040,11 @@ const char* gmic::path_rc(const char *const custom_path) {
     }
   }
 #else
-  if (!env) gmic_getenv("APPDATA").move_to(env);
+  if (!env) gmic_getenv_nonempty("APPDATA").move_to(env);
 #endif
-  if (!env) gmic_getenv("TMP").move_to(env);
-  if (!env) gmic_getenv("TEMP").move_to(env);
-  if (!env) gmic_getenv("TMPDIR").move_to(env);
+  if (!env) gmic_getenv_nonempty("TMP").move_to(env);
+  if (!env) gmic_getenv_nonempty("TEMP").move_to(env);
+  if (!env) gmic_getenv_nonempty("TMPDIR").move_to(env);
   if (!env) CImg<char>::string("").move_to(env);
   path_rc.assign(env.width() + 16);
 
@@ -3636,7 +3660,7 @@ const char *gmic::set_variable(const char *const name, const char operation,
       if (c_siz>=9 + l_cname) {
         (c_vars[c_ind]._width==1?c_vars[c_ind]:c_vars[c_ind].get_unroll('y')).
           get_resize(1,c_siz + l_name - l_cname,1,1,0,0,0,1).move_to(s_value);
-        cimg_snprintf(s_value,s_value._height,"%c*store/%s",gmic_store,name);
+        cimg_snprintf(s_value,9 + l_name,"%c*store/%s",gmic_store,name);
         s_value.move_to(vars[ind]);
         varlengths[ind] = l_name + 8;
       } else {
@@ -3761,6 +3785,8 @@ gmic& gmic::add_commands(const char *const data_commands, const char *const comm
     unsigned int max_len = 0;
     while (max_len<256U*1024U - 1U && data_commands[max_len]) ++max_len;
     CImg<char> s_body(max_len + 1), s_line(max_len + 1), s_name(257), debug_info(32);
+    char fmt_scanf[64];  // Format whose width matches the real size of 's_body'
+    cimg_snprintf(fmt_scanf,sizeof(fmt_scanf),"%%255[a-zA-Z0-9_] %%c%%%u[^\n]",max_len);
     unsigned int line_number = 0, hash = ~0U, pos = ~0U;
     bool is_last_slash = false, _is_last_slash = false, is_newline = false;
     int l_debug_info = 0;
@@ -3774,8 +3800,9 @@ gmic& gmic::add_commands(const char *const data_commands, const char *const comm
       tmp[0] = 'G'; tmp[1] = 'M'; tmp[2] = 'Z'; tmp[3] = 0;
       tmp.unroll('y').move_to(ltmp);
       const char *const _path_commands = "_path_commands";
-      ltmp.get_serialize(false,(unsigned int)(9 + std::strlen(_path_commands))).move_to(tmp);
-      cimg_snprintf((char*)tmp.data(),tmp._height,"%c*store/%s",gmic_store,_path_commands);
+      const unsigned int l_header = (unsigned int)(9 + std::strlen(_path_commands));
+      ltmp.get_serialize(false,l_header).move_to(tmp);
+      cimg_snprintf((char*)tmp.data(),l_header,"%c*store/%s",gmic_store,_path_commands);
       set_variable(_path_commands,tmp,0);
     }
     if (count_new) *count_new = 0;
@@ -3825,11 +3852,13 @@ gmic& gmic::add_commands(const char *const data_commands, const char *const comm
       unsigned int prev_pos = pos;
 
       if ((!is_last_slash && std::strchr(lines,':') && // Check for a command definition (or implicit '_main_')
-           cimg_sscanf(nlines,"%255[a-zA-Z0-9_] %c%262143[^\n]",ns_name,&sep,s_body.data())>=2 &&
+           cimg_sscanf(nlines,fmt_scanf,ns_name,&sep,s_body.data())>=2 &&
            (*nlines<'0' || *nlines>'9') && sep==':' && *s_body!='=') || ((*s_name = 0), hash==~0U)) {
         const char *_s_body = s_body;
         if (sep==':') while (*_s_body && cimg::is_blank(*_s_body)) ++_s_body;
-        CImg<char> body = CImg<char>::string(hash==~0U && !*s_name?lines:_s_body,!add_debug_info);
+        const char *const s_cmd = hash==~0U && !*s_name?lines:_s_body;
+        const bool has_args = has_arguments(s_cmd);   // Always null-terminated
+        CImg<char> body = CImg<char>::string(s_cmd,!add_debug_info);
         if (hash==~0U && !*s_name) std::strcpy(s_name,"_main_");
         if (is_main_ && !std::strcmp(s_name,"_main_")) *is_main_ = true;
         hash = hashcode(s_name,false);
@@ -3859,7 +3888,7 @@ gmic& gmic::add_commands(const char *const data_commands, const char *const comm
         } else if (count_replaced) ++*count_replaced;
 
         CImg<char>::string(s_name).move_to(command_names[hash][pos]);
-        CImg<char>::vector((char)has_arguments(body)).move_to(command_has_arguments[hash][pos]);
+        CImg<char>::vector((char)has_args).move_to(command_has_arguments[hash][pos]);
         commands[hash][pos].assign(512);
         ptr_body = commands[hash][pos];
         *ptr_body = 0;
@@ -3932,7 +3961,6 @@ gmic& gmic::add_commands(std::FILE *const file, const char *const command_file, 
           buffer[nread] = 0;
           add_commands(buffer.data(),command_file,add_debug_info,count_new,count_replaced,is_main_);
         }
-        add_commands(buffer.data(),command_file,add_debug_info,count_new,count_replaced,is_main_);
       }
     }
   }
@@ -4816,6 +4844,11 @@ CImg<char> gmic::substitute_item(const char *const source,
                   error(true,0,0,
                         "Item substitution '{%s}': %s",
                         cimg::strellipsize(inbraces,64,false),e_ptr?e_ptr + 2:e.what());
+                } catch (...) { // Other exceptions (e.g. memory allocation failure): restore state and rethrow
+                  is_debug = o_is_debug;
+                  verbosity = o_verbosity;
+                  o_status.move_to(status);
+                  throw;
                 }
                 is_debug = o_is_debug;
                 verbosity = o_verbosity;
@@ -5094,7 +5127,7 @@ template<typename T>
 gmic& gmic::_run(const CImgList<char>& command_line,
                  CImgList<T> &images, CImgList<char> &image_names,
                  const bool push_new_run) {
-  CImg<unsigned int> variable_sizes(gmic_varslots/2,1,1,1,0);
+  CImg<unsigned int> variable_sizes(gmic_varslots,1,1,1,0);
   unsigned int position = 0;
   setlocale(LC_NUMERIC,"C");
   callstack.assign(1U);
@@ -5351,7 +5384,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           break;
         }
       else if (item0 && item1 && _gmic_eok(2)) {
-        switch(item0) { // Command has length 2
+        switch (item0) { // Command has length 2
         case '!' : // '!='
           if (item1=='=') { id_builtin_command = id_neq; }
           break;
@@ -12167,8 +12200,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               name.resize(name.width() + 4,1,1,1,0,0,1);
               name[0] = 'G'; name[1] = 'M'; name[2] = 'Z'; name[3] = 0;
               name.unroll('y').move_to(g_list);
-              g_list.get_serialize((bool)is_compressed,(unsigned int)(9 + std::strlen(formula))).move_to(name);
-              cimg_snprintf(name,name._height,"%c*store/%s",gmic_store,_formula.data());
+              const unsigned int l_header = (unsigned int)(9 + std::strlen(formula));
+              g_list.get_serialize((bool)is_compressed,l_header).move_to(name);
+              cimg_snprintf(name,l_header,"%c*store/%s",gmic_store,_formula.data());
               set_variable(formula,name,variable_sizes);
             } else for (unsigned int n = 0; n<pattern; ++n) { // Assignment to multiple variables
               if (!*current)
@@ -12184,8 +12218,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               name[0] = 'G'; name[1] = 'M'; name[2] = 'Z'; name[3] = 0;
               name.unroll('y').move_to(tmp[1]);
               g_list[n].move_to(tmp[0]);
-              tmp.get_serialize((bool)is_compressed,(unsigned int)(9 + std::strlen(current))).move_to(name);
-              cimg_snprintf(name,name._height,"%c*store/%s",gmic_store,current);
+              const unsigned int l_header = (unsigned int)(9 + std::strlen(current));
+              tmp.get_serialize((bool)is_compressed,l_header).move_to(name);
+              cimg_snprintf(name,l_header,"%c*store/%s",gmic_store,current);
               set_variable(current,name,variable_sizes);
 
               if (saved) { // Other variables names follow
