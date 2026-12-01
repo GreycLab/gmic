@@ -2696,7 +2696,7 @@ void gmic::wait_threads(void *const p_gmic_threads, const bool try_abort, const 
 #ifdef gmic_is_parallel
   CImg<_gmic_parallel<T> > &gmic_threads = *(CImg<_gmic_parallel<T> >*)p_gmic_threads;
   cimg_forY(gmic_threads,l) {
-    if (try_abort && gmic_threads[l].is_thread_running)
+    if (try_abort && gmic_threads[l].is_thread_running && gmic_threads[l].gmic_instance)
       gmic_threads[l].gmic_instance->is_abort_thread = true;
 
     cimg::mutex(25);
@@ -2711,7 +2711,8 @@ void gmic::wait_threads(void *const p_gmic_threads, const bool try_abort, const 
 #endif // #ifdef gmic_parallel_use_pthread
     } else cimg::mutex(25,0);
 
-    is_change|=gmic_threads[l].gmic_instance->is_change;
+    if (gmic_threads[l].gmic_instance) // Can be null if the thread has not been fully set up
+      is_change|=gmic_threads[l].gmic_instance->is_change;
   }
 #endif // #ifdef gmic_is_parallel
 }
