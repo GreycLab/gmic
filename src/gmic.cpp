@@ -723,21 +723,25 @@ const CImg<T>& gmic_symmetric_eigen(CImg<t>& val, CImg<t>& vec) const {
   if (spectrum()!=3 && spectrum()!=6) return symmetric_eigen(val,vec);
   val.assign(width(),height(),depth(),spectrum()==3?2:3);
   vec.assign(width(),height(),depth(),spectrum()==3?2:6);
-  CImg<t> _val, _vec;
-  cimg_forXYZ(*this,x,y,z) {
-    get_tensor_at(x,y,z).symmetric_eigen(_val,_vec);
-    val.set_vector_at(_val,x,y,z);
-    if (spectrum()==3) {
-      vec(x,y,z,0) = _vec(0,0);
-      vec(x,y,z,1) = _vec(0,1);
-    } else {
-      vec(x,y,z,0) = _vec(0,0);
-      vec(x,y,z,1) = _vec(0,1);
-      vec(x,y,z,2) = _vec(0,2);
+  const bool is_2d_tensor = spectrum()==3; // Pixels are independent: process them in parallel.
+  cimg_pragma_openmp(parallel for cimg_openmp_collapse(2) cimg_openmp_if_size(size(),1024))
+  cimg_forYZ(*this,y,z) {
+    CImg<t> _val, _vec; // Thread-private temporaries, reused along the X-axis
+    cimg_forX(*this,x) {
+      get_tensor_at(x,y,z).symmetric_eigen(_val,_vec);
+      val.set_vector_at(_val,x,y,z);
+      if (is_2d_tensor) {
+        vec(x,y,z,0) = _vec(0,0);
+        vec(x,y,z,1) = _vec(0,1);
+      } else {
+        vec(x,y,z,0) = _vec(0,0);
+        vec(x,y,z,1) = _vec(0,1);
+        vec(x,y,z,2) = _vec(0,2);
 
-      vec(x,y,z,3) = _vec(1,0);
-      vec(x,y,z,4) = _vec(1,1);
-      vec(x,y,z,5) = _vec(1,2);
+        vec(x,y,z,3) = _vec(1,0);
+        vec(x,y,z,4) = _vec(1,1);
+        vec(x,y,z,5) = _vec(1,2);
+      }
     }
   }
   return *this;
