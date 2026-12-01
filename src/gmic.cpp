@@ -1707,7 +1707,7 @@ CImg<T>& scale_CImg3d(const float sx, const float sy, const float sz) {
                                 cimg_instance,error_message.data());
   const unsigned int nbv = cimg::float2uint((*this)[6]);
   T *ptrd = data() + 8;
-  for (unsigned int j = 0; j<nbv; ++j) { // Scale in floating-point, then cast (a '(T)sx' cast would truncate 'sx' for integer types)
+  for (unsigned int j = 0; j<nbv; ++j) {
     ptrd[0] = (T)(ptrd[0]*sx); ptrd[1] = (T)(ptrd[1]*sy); ptrd[2] = (T)(ptrd[2]*sz);
     ptrd+=3;
   }
@@ -1726,7 +1726,7 @@ CImg<T>& shift_CImg3d(const float tx, const float ty, const float tz) {
                                 cimg_instance,error_message.data());
   const unsigned int nbv = cimg::float2uint((*this)[6]);
   T *ptrd = data() + 8;
-  for (unsigned int j = 0; j<nbv; ++j) { // Shift in floating-point, then cast (a '(T)tx' cast would truncate 'tx' for integer types)
+  for (unsigned int j = 0; j<nbv; ++j) {
     ptrd[0] = (T)(ptrd[0] + tx); ptrd[1] = (T)(ptrd[1] + ty); ptrd[2] = (T)(ptrd[2] + tz);
     ptrd+=3;
   }
@@ -2309,7 +2309,7 @@ double gmic::mp_get(double *const ptrd, const unsigned int siz, const bool to_st
           if (list.size()!=2)
             throw CImgArgumentException("[" cimg_appname "_math_parser] CImg<%s>: Function 'get()': "
                                         "Variable '%s' stores %u images, cannot be returned as a single vector.",
-                                        cimg::type<T>::string(),str,list.size()?list.size() - 1:0U); // Last item is the name
+                                        cimg::type<T>::string(),str,list.size()?list.size() - 1:0U);
           dest = list[0].resize(siz,1,1,1,-1);
 
         } else { // Regular string variable
@@ -2461,8 +2461,9 @@ double gmic::mp_store(const double *const ptrs, const unsigned int siz,
     name.resize(name.width() + 4,1,1,1,0,0,1);
     name[0] = 'G'; name[1] = 'M'; name[2] = 'Z'; name[3] = 0;
     name.unroll('y').move_to(g_list);
-    g_list.get_serialize(is_compressed,(unsigned int)(9 + std::strlen(varname))).move_to(name);
-    cimg_snprintf(name,name._height,"%c*store/%s",gmic_store,varname);
+    const unsigned int l_header = (unsigned int)(9 + std::strlen(varname));
+    g_list.get_serialize(is_compressed,l_header).move_to(name);
+    cimg_snprintf(name,l_header,"%c*store/%s",gmic_store,varname);
     gmic_instance.set_variable(varname,name,variable_sizes);
   } catch (...) { cimg::mutex(24,0); throw; }
   cimg::mutex(24,0);
@@ -3659,7 +3660,7 @@ const char *gmic::set_variable(const char *const name, const char operation,
       if (c_siz>=9 + l_cname) {
         (c_vars[c_ind]._width==1?c_vars[c_ind]:c_vars[c_ind].get_unroll('y')).
           get_resize(1,c_siz + l_name - l_cname,1,1,0,0,0,1).move_to(s_value);
-        cimg_snprintf(s_value,s_value._height,"%c*store/%s",gmic_store,name);
+        cimg_snprintf(s_value,9 + l_name,"%c*store/%s",gmic_store,name);
         s_value.move_to(vars[ind]);
         varlengths[ind] = l_name + 8;
       } else {
@@ -3799,8 +3800,9 @@ gmic& gmic::add_commands(const char *const data_commands, const char *const comm
       tmp[0] = 'G'; tmp[1] = 'M'; tmp[2] = 'Z'; tmp[3] = 0;
       tmp.unroll('y').move_to(ltmp);
       const char *const _path_commands = "_path_commands";
-      ltmp.get_serialize(false,(unsigned int)(9 + std::strlen(_path_commands))).move_to(tmp);
-      cimg_snprintf((char*)tmp.data(),tmp._height,"%c*store/%s",gmic_store,_path_commands);
+      const unsigned int l_header = (unsigned int)(9 + std::strlen(_path_commands));
+      ltmp.get_serialize(false,l_header).move_to(tmp);
+      cimg_snprintf((char*)tmp.data(),l_header,"%c*store/%s",gmic_store,_path_commands);
       set_variable(_path_commands,tmp,0);
     }
     if (count_new) *count_new = 0;
@@ -12193,8 +12195,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               name.resize(name.width() + 4,1,1,1,0,0,1);
               name[0] = 'G'; name[1] = 'M'; name[2] = 'Z'; name[3] = 0;
               name.unroll('y').move_to(g_list);
-              g_list.get_serialize((bool)is_compressed,(unsigned int)(9 + std::strlen(formula))).move_to(name);
-              cimg_snprintf(name,name._height,"%c*store/%s",gmic_store,_formula.data());
+              const unsigned int l_header = (unsigned int)(9 + std::strlen(formula));
+              g_list.get_serialize((bool)is_compressed,l_header).move_to(name);
+              cimg_snprintf(name,l_header,"%c*store/%s",gmic_store,_formula.data());
               set_variable(formula,name,variable_sizes);
             } else for (unsigned int n = 0; n<pattern; ++n) { // Assignment to multiple variables
               if (!*current)
@@ -12210,8 +12213,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               name[0] = 'G'; name[1] = 'M'; name[2] = 'Z'; name[3] = 0;
               name.unroll('y').move_to(tmp[1]);
               g_list[n].move_to(tmp[0]);
-              tmp.get_serialize((bool)is_compressed,(unsigned int)(9 + std::strlen(current))).move_to(name);
-              cimg_snprintf(name,name._height,"%c*store/%s",gmic_store,current);
+              const unsigned int l_header = (unsigned int)(9 + std::strlen(current));
+              tmp.get_serialize((bool)is_compressed,l_header).move_to(name);
+              cimg_snprintf(name,l_header,"%c*store/%s",gmic_store,current);
               set_variable(current,name,variable_sizes);
 
               if (saved) { // Other variables names follow
