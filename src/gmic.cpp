@@ -4782,10 +4782,13 @@ CImg<char> gmic::substitute_item(const char *const source,
               const unsigned int siz = (unsigned int)img.size();
               if (siz) {
                 unsigned int strsiz = 0;
-                cimg_for(img,ptr,T) if ((unsigned char)*ptr) ++strsiz; else break;
+                cimg_for(img,ptr,T) {
+                  const double v = (double)*ptr;
+                  if (v>-128.5 && v<255.5 && (int)v) ++strsiz; else break;
+                }
                 if (strsiz) {
                   CImg<char> text(strsiz + 1), _text = text.get_shared_points(0,strsiz - 1,0,0,0);
-                  cimg_foroff(_text,off) _text[off] = (char)img[off]; // Something messes up with clang++ optimization
+                  cimg_foroff(_text,off) _text[off] = (char)(int)img[off]; // Values are in [-128,255] here
                   text.back() = 0;
                   strreplace_bw(text);
                   _text.append_string_to(substituted_items,ptr_sub);
