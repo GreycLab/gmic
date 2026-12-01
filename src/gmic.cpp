@@ -78,12 +78,13 @@ static const char *storage_type(const CImgList<T>& images, const bool allow_bool
       if (val>iM) iM = val;
     }
   }
-  if (is_int) {
+  if (is_int && im<=iM) { // 'im>iM' means that no value has been read (empty images).
     if (allow_bool && im==0 && iM==1) return "bool";
     else if (im>=0) {
-      if ((cimg_uint64)iM<(1U<<8)) return "uint8";
-      else if ((cimg_uint64)iM<(1U<<16)) return "uint16";
-      else if ((cimg_uint64)iM<((cimg_uint64)1<<32)) return "uint32";
+      // Compare as 'double': casting a huge or infinite float to 'cimg_uint64' is undefined behavior.
+      if ((double)iM<256.) return "uint8";
+      else if ((double)iM<65536.) return "uint16";
+      else if ((double)iM<4294967296.) return "uint32";
     } else {
       if (im>=-(1<<7) && iM<(1<<7) && cimg::type<char>::min()<0) return "int8";
       else if (im>=-(1<<15) && iM<(1<<15)) return "int16";
