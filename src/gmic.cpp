@@ -14286,9 +14286,6 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           if (!svalue) throw CImgArgumentException(0);
           CImgList<T>::get_unserialize(svalue,l_value + 1).move_to(g_list);
         } catch (CImgArgumentException&) {
-
-          std::fprintf(stderr,"\nDEBUG : Error = '%s'\n",e.what());
-
           error(true,0,0,
                 "Command 'input': Variable '%s' has not been assigned with command 'store'.",
                 argx);
