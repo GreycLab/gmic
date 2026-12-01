@@ -3761,6 +3761,8 @@ gmic& gmic::add_commands(const char *const data_commands, const char *const comm
     unsigned int max_len = 0;
     while (max_len<256U*1024U - 1U && data_commands[max_len]) ++max_len;
     CImg<char> s_body(max_len + 1), s_line(max_len + 1), s_name(257), debug_info(32);
+    char fmt_scanf[64];  // Format whose width matches the real size of 's_body'
+    cimg_snprintf(fmt_scanf,sizeof(fmt_scanf),"%%255[a-zA-Z0-9_] %%c%%%u[^\n]",max_len);
     unsigned int line_number = 0, hash = ~0U, pos = ~0U;
     bool is_last_slash = false, _is_last_slash = false, is_newline = false;
     int l_debug_info = 0;
@@ -3825,11 +3827,13 @@ gmic& gmic::add_commands(const char *const data_commands, const char *const comm
       unsigned int prev_pos = pos;
 
       if ((!is_last_slash && std::strchr(lines,':') && // Check for a command definition (or implicit '_main_')
-           cimg_sscanf(nlines,"%255[a-zA-Z0-9_] %c%262143[^\n]",ns_name,&sep,s_body.data())>=2 &&
+           cimg_sscanf(nlines,fmt_scanf,ns_name,&sep,s_body.data())>=2 &&
            (*nlines<'0' || *nlines>'9') && sep==':' && *s_body!='=') || ((*s_name = 0), hash==~0U)) {
         const char *_s_body = s_body;
         if (sep==':') while (*_s_body && cimg::is_blank(*_s_body)) ++_s_body;
-        CImg<char> body = CImg<char>::string(hash==~0U && !*s_name?lines:_s_body,!add_debug_info);
+        const char *const s_cmd = hash==~0U && !*s_name?lines:_s_body;
+        const bool has_args = has_arguments(s_cmd);   // Always null-terminated
+        CImg<char> body = CImg<char>::string(s_cmd,!add_debug_info);
         if (hash==~0U && !*s_name) std::strcpy(s_name,"_main_");
         if (is_main_ && !std::strcmp(s_name,"_main_")) *is_main_ = true;
         hash = hashcode(s_name,false);
@@ -3859,7 +3863,7 @@ gmic& gmic::add_commands(const char *const data_commands, const char *const comm
         } else if (count_replaced) ++*count_replaced;
 
         CImg<char>::string(s_name).move_to(command_names[hash][pos]);
-        CImg<char>::vector((char)has_arguments(body)).move_to(command_has_arguments[hash][pos]);
+        CImg<char>::vector((char)has_args).move_to(command_has_arguments[hash][pos]);
         commands[hash][pos].assign(512);
         ptr_body = commands[hash][pos];
         *ptr_body = 0;
@@ -3932,7 +3936,6 @@ gmic& gmic::add_commands(std::FILE *const file, const char *const command_file, 
           buffer[nread] = 0;
           add_commands(buffer.data(),command_file,add_debug_info,count_new,count_replaced,is_main_);
         }
-        add_commands(buffer.data(),command_file,add_debug_info,count_new,count_replaced,is_main_);
       }
     }
   }
