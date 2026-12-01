@@ -219,6 +219,14 @@ namespace gmic_library {
 #define CImg gmic_image
 #define CImgList gmic_list
 
+#ifdef _MSC_VER
+#define gmic_atomic_read
+#define gmic_atomic_write
+#else
+#define gmic_atomic_read cimg_pragma_openmp(atomic read)
+#define gmic_atomic_write cimg_pragma_openmp(atomic write)
+#endif
+
 #if defined(cimg_use_abort)
 inline bool *gmic_current_is_abort();
 #define cimg_abort_init bool *const gmic_is_abort = ::gmic_current_is_abort()

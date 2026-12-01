@@ -2255,7 +2255,7 @@ double gmic::mp_dollar(const char *const str, void *const p_list) {
 double gmic::mp_abort() {
 #if defined(cimg_use_abort)
   cimg_abort_init;
-  cimg_pragma_openmp(atomic write)
+  gmic_atomic_write
   *gmic_is_abort = true;
   cimg_abort_test;
 #endif
@@ -2517,7 +2517,7 @@ static void *gmic_parallel(void *arg) {
   }
   if (is_failed) // Ask all other threads to stop
     cimg_forY(*st.gmic_threads,l) {
-      cimg_pragma_openmp(atomic write)
+      gmic_atomic_write
       (*st.gmic_threads)[l].gmic_instance->is_abort_thread = true;
     }
   return 0;
@@ -2852,7 +2852,7 @@ gmic &gmic::assign(const gmic &gmic_instance) {
   light3d_y = gmic_instance.light3d_y;
   light3d_z = gmic_instance.light3d_z;
   network_timeout = gmic_instance.network_timeout;
-  cimg_pragma_openmp(atomic write)
+  gmic_atomic_write
   _progress = 0;
   progress = &_progress;
   allow_main_ = gmic_instance.allow_main_;
@@ -4289,10 +4289,10 @@ gmic& gmic::_gmic(const char *const command_line,
   status.assign();
 
   light3d.assign(); light3d_x = light3d_y = 0; light3d_z = -5e8f;
-  cimg_pragma_openmp(atomic write)
+  gmic_atomic_write
   _progress = -1;
   progress = p_progress?p_progress:&_progress;
-  cimg_pragma_openmp(atomic write)
+  gmic_atomic_write
   *progress = -1;
   nb_carriages_default = nb_carriages_stdout = 0;
   reference_time = (gmic_uint64)-1;
@@ -5145,7 +5145,7 @@ gmic& gmic::_run(const CImgList<char>& command_line,
   status.assign();
   is_change = is_debug_info = is_quit = is_return = is_lbrace_command = is_abort_thread = false;
   is_start = true;
-  cimg_pragma_openmp(atomic write)
+  gmic_atomic_write
   *progress = -1;
   if (reference_time==(gmic_uint64)-1) reference_time = cimg::time();
   CImgList<T> parent_images;
@@ -10824,7 +10824,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   value);
           else
             print(0,"Disable progress index.");
-          cimg_pragma_openmp(atomic write)
+          gmic_atomic_write
           *progress = (float)value;
           ++position;
           continue;
