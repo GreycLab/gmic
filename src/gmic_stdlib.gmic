@@ -4265,7 +4265,7 @@ __display_array :
   round.. 1 c.. 0,999 r. 100%,100%,1,3,{s==1}
   +luminance. r.. {$1*24},{$2*24} grid.. {100/$1}%,{100/$2}%,0,0,1,0
   xb:=24*int($1/2) yb:=24*int($2/2) xe:=$xb+24 ye:=$yb+24
-  rectangle.. $xb,$yb,$xe,$ye,1,0xFFFFFFFF,$3,$4,$5
+  rectangle.. $xb,$yb,$xe,$ye,1,0xFFFFFFFF,${3-5}
   repeat $2 { yg=$>
     repeat $1 { xg=$>
       t.. {-3,i($xg,$yg)},{5+$xg*24},{5+$yg*24},13,0.8,{i($xg,$yg)>128?0:255}
@@ -4587,7 +4587,7 @@ display_parametric : check "${1=512}>0 && ${2=$1}>0 && ${4=0}>=0" skip ${3=3},${
 #@cli : $ 3000,1,1,1,'x^3/1e10' display_polar 400,400,1,-1,,,0,{15*360}
 display_polar : check "${1=500}>32 && ${2=$1}>32"
   skip ${3=1},${4=200},${5=$4},${6=$5},${7=0},${8=360},"${9=x-axis}","${10=y-axis}"
-  e[^-1] "Render $1x$2 polar graph plot from data of image"$_gmic_s", with outline $4 and fill color ($4,$5,$6)."
+  e[^-1] "Render $1x$2 polar graph plot from data of image"$_gmic_s", with outline $4 and fill color (${4-6})."
   foreach {
     nm={n}
 
@@ -4613,7 +4613,7 @@ display_polar : check "${1=500}>32 && ${2=$1}>32"
       ('CImg3d') +. 0.5 ({$N+1},$N)
       +z[coords] 0,-1,2,100% z. 0,2
       1,$N,1,1,3 1,$N 1,$N,1,1,'1+y' ++. 1 a[-4--1] x =. 1,3,100%
-      3,$N,1,1,$4,$5,$6 1,$N,1,1,1
+      3,$N,1,1,${4-6} 1,$N,1,1,1
       y[-6--1] a[-6--1] y
       => _plot_polar_fill
     fi
@@ -5186,7 +5186,7 @@ update_fonts :
 #@cli : $ identity 5,1 identity 8,8
 +identity : check "isint($1,0) && isint(${2=$1},0) && isint(${3=1},0)"
   e[^-1] "Input $1x$2x$3 identity map."
-  if $3>1 $1,$2,$3,3,[x,y,z] # 3D
+  if $3>1 ${1-3},3,[x,y,z] # 3D
   elif $2>1 $1,$2,1,2,[x,y] # 2D
   elif $1>0 $1,1,1,1,x # 1D
   else 0
@@ -15416,7 +15416,7 @@ autoindex : check "isint($1,1) && ${2=0}>=0" skip ${3=1}
 #@cli : Default values: 'GM_smoothness=RB_smoothness=1' and 'RB_smoothness2=0.5'.
 #@cli : $ image.jpg rgb2bayer 0 +bayer2rgb 1,1,0.5
 bayer2rgb : skip ${1=1},${2=1},${3=0.5}
-  e[^-1] "Transform RGB-Bayer image$? to color images, with smoothness ($1,$2,$3)."
+  e[^-1] "Transform RGB-Bayer image$? to color images, with smoothness (${1-3})."
   channels 0
   foreach {
 
@@ -18466,7 +18466,7 @@ channels : check "isint(${3=0},0,3)" skip ${2=$1}
 #@cli : $ image.jpg columns -25%,50%
 columns : check "isint(${3=0},0,3)" skip ${2=$1}
   e[^-1] "Keep columns $1...$2 of image?, with "${"arg0 $3,dirichlet,neumann,periodic,mirror"}" boundary conditions."
-  z $1,$2,$3
+  z ${1-3}
 
 #@cli z : eq. to 'crop'. : (+)
 
@@ -19014,8 +19014,8 @@ seamcarve : check "${2=100%}>=0 && ${5=25%}>=0" skip ${3=0},${4=1}
   foreach {
     nw:=max(1,round(ispercentage($1)?$1*w:$1))
     nh:=max(1,round(ispercentage($2)?$2*h:$2))
-    if $nw!=w _seamcarve $nw,$3,$4,$5 fi
-    if $nh!=h transpose _seamcarve $nh,$3,$4,$5 transpose fi
+    if $nw!=w _seamcarve $nw,${3-5} fi
+    if $nh!=h transpose _seamcarve $nh,${3-5} transpose fi
   }
 
 # Subroutine to remove/add vertical seams/
@@ -19209,12 +19209,12 @@ upscale_smart : skip ${2=100%},${3=100%} check "${4=2}>=0 && ${5=0.4}>=0 && $5<=
   e[^-1] "Upscale image$? to $1x$2x$3, with smoothness $4, anisotropy $5 and sharpening $6."
   foreach {
     w,h={w},{h}
-    +r. $1,$2,$3,1,0 # Compute desired dimensions
+    +r. ${1-3},1,0 # Compute desired dimensions
     if w<$w" && "h<$h # Test for downscaling
-      rm. r. $1,$2,$3,100%,2
+      rm. r. ${1-3},100%,2
     else
       rm. +diffusiontensors 0,$5,1.2,1.2
-      r[-2,-1] $1,$2,$3,100%,5
+      r[-2,-1] ${1-3},100%,5
       smooth.. .,$4 rm.
       ac "sharpen. $6,10",ycbcr_y
     fi
@@ -19331,7 +19331,7 @@ blur_linear : skip ${2=0},${3=0},${4=1}
   if $stdM<=0 return fi
   foreach {
     expand xy,$stdM,{$4!=0}
-    {s=2*$stdM;[s,s]} gaussian. $1,$2,$3 normalize_sum.
+    {s=2*$stdM;[s,s]} gaussian. ${1-3} normalize_sum.
     convolve_fft[0] [1] rm. shrink xy,$stdM
   }
 
@@ -19849,7 +19849,7 @@ dilate_threshold : check "isint($1,1) && isint(${2=$1},1) && isint(${3=1},1) && 
     dx1:=int($1/2) dx2:=$1-$dx1-1
     dy1:=int($2/2) dy2:=$2-$dy1-1
     dz1:=int($3/2) dz2:=$3-$dz1-1
-    (-$dx1,$dx1) (-$dy1;$dy1) (-$dz1/$dz1) r $1,$2,$3,1,3 a c round r {w*h*d},3,1,1,-1 transpose.
+    (-$dx1,$dx1) (-$dy1;$dy1) (-$dz1/$dz1) r ${1-3},1,3 a c round r {w*h*d},3,1,1,-1 transpose.
     i.. 1,100%,1,1,254 1,100%,1,1,255 a x
     ('{^}') rm.. replace_str "254,","(v=j(" replace_str ",255",",0,0,$5);abs(v-i)<=$4?v:-1e20)" list={t}
     rm
@@ -19949,7 +19949,7 @@ erode_threshold : check "isint($1,1) && isint(${2=$1},1) && isint(${3=1},1) && $
     dx1:=int($1/2) dx2:=$1-$dx1-1
     dy1:=int($2/2) dy2:=$2-$dy1-1
     dz1:=int($3/2) dz2:=$3-$dz1-1
-    (-$dx1,$dx1) (-$dy1;$dy1) (-$dz1/$dz1) r $1,$2,$3,1,3 a c round r {w*h*d},3,1,1,-1 transpose.
+    (-$dx1,$dx1) (-$dy1;$dy1) (-$dz1/$dz1) r ${1-3},1,3 a c round r {w*h*d},3,1,1,-1 transpose.
     i.. 1,100%,1,1,254 1,100%,1,1,255 a x
     ('{^}') rm.. replace_str "254,","(v=j(" replace_str ",255",",0,0,$5);abs(v-i)<=$4?v:1e20)" list={t}
     rm
@@ -22067,7 +22067,7 @@ detect_skin : check "${1=0.5}>=0 && $1<=1" skip ${2=-1},${3=-1},${4=-1}
     e[0--3] "Detect skin in image$?, using tolerance $1 and target circle at ($2,$3) with radius $4."
     to_rgb srgb2rgb rgb2ycbcr channels 1,2
     foreach {
-      100%,100% circle[1] $2,$3,$4,1,1 +f[1] "i?y:-1" f[1] "i?x:-1" discard[1,2] -1 a[1,2] c
+      100%,100% circle[1] ${2-4},1,1 +f[1] "i?y:-1" f[1] "i?x:-1" discard[1,2] -1 a[1,2] c
       +warp[0] [1],0,0,1 rm[1]
       s[1] c
       m0={1,ia} -[1] $m0
@@ -22114,7 +22114,7 @@ detect_skin : check "${1=0.5}>=0 && $1<=1" skip ${2=-1},${3=-1},${4=-1}
 edgels : check "isint(${1=-1}) && $1>=(${2=-1}>=0?0:-1) && isint($2) && $2>=($1>=0?0:-1) && "\
                "isint(${3=-1}) && ($1>=0?inrange($3,-1,3):($3==-1)) && isbool(${4=1})"
   is_xy0,is_xyn0:="a=min($1,$2)>=0;[a,a && $3>=0]"
-  if $is_xyn0 s= opt=", starting from edgels ($1,$2,$3)."
+  if $is_xyn0 s= opt=", starting from edgels (${1-3})."
   elif $is_xy0 s=s opt=", starting from pixel ($1,$2)."
   else s=s opt="."
   fi
@@ -22132,7 +22132,7 @@ edgels : check "isint(${1=-1}) && $1>=(${2=-1}>=0?0:-1) && isint($2) && $2>=($1>
     if $is_xyn0 # Edgel coordinates specified
       if "const x = $1; const y = $2;
           !i(#0,x,y) || arg0($3,i(#0,x + 1,y),i(#0,x,y + 1),i(#0,x - 1,y),i(#0,x,y - 1))"
-        error[0--5] "Command '$0': Edgel ($1,$2,$3) is not defined, in image ["{arg0($>,$sel)}"]."
+        error[0--5] "Command '$0': Edgel (${1-3}) is not defined, in image ["{arg0($>,$sel)}"]."
       fi
       1,1,1,3
       eval ${-math_lib}"const x = $1; const y = $2; const n = $3; "$code
@@ -22391,8 +22391,8 @@ label_fg : check "$1>=0 && isbool(${2=0}) && isbool(${3=1})"
   e[^-1] "Label foreground connected components on image [1], with tolerance $1 (L"{$3+1}"-norm) and "\
          ${arg0\ !$2,high,low}" connectivity."
   foreach {
-    if d>1 +z -1,-1,-1,100%,100%,100% label. $1,$2,$3 z. 1,1,1,100%,100%,100%
-    else +z -1,-1,100%,100% label. $1,$2,$3 z. 1,1,100%,100%
+    if d>1 +z -1,-1,-1,100%,100%,100% label. ${1-3} z. 1,1,1,100%,100%,100%
+    else +z -1,-1,100%,100% label. ${1-3} z. 1,1,100%,100%
     fi
     norm.. !=.. 0 * +histogram {1+iM} =. 0
     >. 0 cumulate. map.. . rm.
@@ -22510,7 +22510,7 @@ min_patch : check "isint(${1=16},1)"
 #@cli : $ image.jpg +gradient_norm fill[-1] 1/(1+i) minimal_path[-1] 0,0,0,100%,100%,0 pointcloud[-1] 0 *[-1] 280 \
 # to_rgb[-1] ri[-1] [-2],0 or
 minimal_path : check "$1>=0 && $2>=0 && $3>=0" skip ${7=0}
-  e[^-1] "Compute minimal path between points ($1,$2,$3) and ($4,$5,$6) for potential map$?, with "\
+  e[^-1] "Compute minimal path between points (${1-3}) and (${4-6}) for potential map$?, with "\
          ${arg0\ $7,low,high}" connectivity."
   foreach {
     nm={n}
@@ -22633,7 +22633,7 @@ patches : check "isint($1,1) && isint($2,1) && isint($3,1)"
   (${4--1}) r. 3,{w/3},1,1,-1 permute. yzcx N:=w
   H:=int(sqrt(w)) W:=round(w/$H,1,1) r. {$W*$H},1,1,3,0 r. $W,$H,1,3,-1
   r. {w*$1},{h*$2},{d*$3}
-  $1,$2,$3,1,x-{int($1/2)} +f. y-{int($2/2)} +f. z-{int($3/2)} a[-3--1] c ri. ..,0,2 +[-2,-1]
+  ${1-3},1,x-{int($1/2)} +f. y-{int($2/2)} +f. z-{int($3/2)} a[-3--1] c ri. ..,0,2 +[-2,-1]
   repeat $!-1 { warp[$>] .,0,0,0 } rm.
   foreach { s y,$H s x,$W k[0-{$N-1}] }
 
@@ -23709,7 +23709,7 @@ circle : skip ${4=1},${5=0},${6=0}
   else
     e[0--3] "Draw filled circle at ($1,$2) with radius $3 on image$?, with opacity $4 and color (${5--1})."
   fi
-  ellipse $1,$2,$3,$3,0,${4--1}
+  ellipse ${1-3},$3,0,${4--1}
 
 #@cli close_binary : 0<=_endpoint_rate<=100,_endpoint_connectivity>=0,_spline_distmax>=0,_segment_distmax>=0,\
 # 0<=_spline_anglemax<=180,_spline_roundness>=0,_area_min>=0,_allow_self_intersection={ 0:No | 1:Yes }
@@ -24423,8 +24423,8 @@ _imagealpha :
   e[0--3] "Draw alpha image "$_gmic_arg1" at (${2-5}) on image"$_gmic_s", with opacity $6."
   pass.
   if s<2 rm. return fi
-  if {-1,r} sh. 0,{s-2} sh.. 100% repeat $!-3 { j[$>] ..,$2,$3,$4,$5,$6,.,255 } rm[-3--1]
-  else s. c,{1-s} repeat $!-2 { j[$>] ..,$2,$3,$4,$5,$6,.,255 } rm[-2,-1]
+  if {-1,r} sh. 0,{s-2} sh.. 100% repeat $!-3 { j[$>] ..,${2-6},.,255 } rm[-3--1]
+  else s. c,{1-s} repeat $!-2 { j[$>] ..,${2-6},.,255 } rm[-2,-1]
   fi
 
 #@cli line : x0[%],y0[%],x1[%],y1[%],_opacity,_pattern,_color1,... : (+)
@@ -24728,7 +24728,7 @@ marble : skip ${1=0.2},${2=0.1},${3=45},${4=0},${5=0.4},${6=0.8},${7=0.6},${8=1.
   e[^-1] "Render marble like pattern on image$?, with image weight $1, pattern weight $2, angle $3 deg.,
           amplitude $4, sharpness $5, anisotropy $6, alpha $7, sigma $8, and cut ($9,$10)."
   sx:=$2*sin($3*pi/180) sy:=$2*cos($3*pi/180) f sin(x*$sx+y*$sy+i*$1)
-  if $4 smooth $4,$5,$6,$7,$8 fi
+  if $4 smooth ${4-8} fi
   c $9,$10 n 0,255
 
 #@cli maze : _width>0,_height>0,_cell_size>0
@@ -24972,7 +24972,7 @@ pack_sprites : check "isint(${2=1},1) && inrange(${3=25},0,100,0,1) && isint(${4
 #@cli : Draw pie chart on selected (RGB) images.
 #@cli : $ image.jpg piechart 25,0,0,0,"Red",55,255,0,0,"Green",40,0,255,0,"Blue",30,128,128,255,"Other",5,128,128,128
 piechart : check $1>=0
-  e[^-1] "Draw pie chart on image$?, with label height $1 and color ($2,$3,$4)."
+  e[^-1] "Draw pie chart on image$?, with label height $1 and color (${2-4})."
   $=arg
   foreach {
     ellipse 50%,50%,{w/2-1},{h/2-1},0,1,1
@@ -25127,7 +25127,7 @@ rectangle : skip ${5=1},${6=0},${7=$6}
   else
     e[0--3] "Draw filled rectangle from ($1,$2) to ($3,$4) on image$?, with opacity $5 and color (${6--1})."
   fi
-  polygon 4,$1,$2,$3,$2,$3,$4,$1,$4,${5--1}
+  polygon 4,${1-3},${2-4},$1,$4,${5--1}
 
 #@cli rorschach : 'smoothness[%]>=0','mirroring={ 0:None | 1:X | 2:Y | 3:XY }
 #@cli : Render rorschach-like inkblots on selected images.
@@ -25194,7 +25194,7 @@ _sierpinski :
 #@cli tetraedron_shade : x0,y0,z0,x1,y1,z1,x2,y2,z2,x3,y3,z3,R0,G0,B0,...,R1,G1,B1,...,R2,G2,B2,...,R3,G3,B3,...
 #@cli : Draw tetraedron with interpolated colors on selected (volumetric) images.
 tetraedron_shade :
-  e[^-1] "Draw tetraderon ($1,$2,$3)-($4,$5,$6)-($7,$8,$9)-($10,$11,$12) with interpolated colors in image$?."
+  e[^-1] "Draw tetraderon (${1-3})-(${4-6})-(${7-9})-(${10-12}) with interpolated colors in image$?."
 
   # Find bounding box.
   xm:=round(min($1,$4,$7,$10),1,-1) xM:=round(max($1,$4,$7,$10),1,1)
@@ -25754,8 +25754,8 @@ animate3d : check "isint($1,1) && isnum(${2=0}) && isnum(${3=5}) && isnum(${4=0}
 #@cli : Apply 3D camera matrix to selected 3D objects.
 #@cli : Default values: 'target_x=0', 'target_y=0', 'target_z=0', 'up_x=0', 'up_y=-1' and 'up_z=0'.
 apply_camera3d : skip ${4=0},${5=0},${6=0},${7=0},${8=-1},${9=0}
-  e[^-1] "Apply 3D camera matrix to 3D object$?, with camera position ($1,$2,$3), target position ($4,$5,$6) and
-          up-vector ($7,$8,$9)."
+  e[^-1] "Apply 3D camera matrix to 3D object$?, with camera position (${1-3}), target position (${4-6}) and
+          up-vector (${7-9})."
   ({$4-$1}^{$5-$2}^{$6-$3}) # f
   ($7^$8^$9) # up
   orientation[-2,-1] # f/|f| and up/|up|
@@ -25763,7 +25763,7 @@ apply_camera3d : skip ${4=0},${5=0},${6=0},${7=0},${8=-1},${9=0}
   _cross3d {^},{-3,^} # u = s x f
   rm... y[-3--1] x mv[-2,-1] -3
   a[-3--1] y z. 0,3 # Rotation matrix R
-  -3d[^-1] $1,$2,$3 pose3d[^-1] {^} rm. -3d 0,0,800
+  -3d[^-1] ${1-3} pose3d[^-1] {^} rm. -3d 0,0,800
 
 _cross3d :
   ({$2*$6-$3*$5}^{$3*$4-$1*$6}^{$1*$5-$2*$4}) orientation. y.
@@ -25781,7 +25781,7 @@ apply_matrix3d :
 #@cli : $ torus3d 10,1 +array3d 5,5,5,110%,110%,300%
 array3d : check "isint($1,1) && isint(${2=1},1) && isint(${3=1},1)"
   skip ${4=100%},${5=100%},${6=100%}
-  e[^-1] "Duplicate 3D object$? along X,Y,Z axes with factors ($1,$2,$3) and offsets ($4,$5,$6)."
+  e[^-1] "Duplicate 3D object$? along X,Y,Z axes with factors (${1-3}) and offsets (${4-6})."
   foreach {
 
     # Retrieve object dimensions.
@@ -25840,7 +25840,7 @@ array3d : check "isint($1,1) && isint(${2=1},1) && isint(${3=1},1)"
 # 'is_origin=1'
 #@cli : $ axes3d ,
 +axes3d : check "${4=23}>0 && isbool(${8=1})" skip ${1=1},${2=$1},${3=$2},"${5=X},${6=Y},${7=Z}"
-  e[^-1] "Input 3D axes with sizes ($1,$2,$3)."
+  e[^-1] "Input 3D axes with sizes (${1-3})."
   l[] {
     m:=max(abs($1),abs($2),abs($3))/40 m2:=2*$m m3:=1.2*$m2
     if $1 line3d 0,0,0,$1,0,0 fi
@@ -25898,11 +25898,11 @@ boundingbox3d :
 #@cli : Default values: 'size_x=1' and 'size_z=size_y=size_x'.
 #@cli : $ box3d 100,40,30 +primitives3d 1 color3d[-2] ${-rgb}
 +box3d : skip ${1=1},${2=$1},${3=$2}
-  e[^-1] "Input 3D box, with size ($1,$2,$3)."
+  e[^-1] "Input 3D box, with size (${1-3})."
   1,86,1,1,\
   67.5,73.5,109.5,103.5,51.5,100.5,8,6,\
   0,0,0,$1,0,0,$1,$2,0,0,$2,0,\
-  0,0,$3,$1,0,$3,$1,$2,$3,0,$2,$3,\
+  0,0,$3,$1,0,$3,${1-3},0,$2,$3,\
   4,0,3,2,1,4,4,5,6,7,4,0,1,5,4,4,3,7,6,2,4,0,4,7,3,4,1,2,6,5,\
   200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,\
   1,1,1,1,1,1
@@ -25954,7 +25954,7 @@ chainring3d : check "isint(${1=16},3) && ${2=0.5}>0 && ${3=1}>0 && ${4=1}>0"
 #@cli : Default values: 'x0=y0=z0=0' and 'radius=1'.
 #@cli : $ repeat 500 { a:=$>*pi/250 circle3d {cos(3*$a)},{sin(2*$a)},0,{$a/50} color3d[-1] ${-rgb},0.4 } add3d
 +circle3d : skip ${1=0},${2=0},${3=0},${4=1}
-  e[^-1] "Input 3D circle at position ($1,$2,$3) with radius $4."
+  e[^-1] "Input 3D circle at position (${1-3}) with radius $4."
   r:=$4/sqrt(3)
   1,24,1,1,\
   67.5,73.5,109.5,103.5,51.5,100.5,2,1,\
@@ -26266,7 +26266,7 @@ delaunay3d :
   }
 
 _delaunay3d :
-  f. "A=j($1,$2,$3,0,0,1); B=j($4,$5,$6,0,0,1);
+  f. "A=j(${1-3},0,0,1); B=j(${4-6},0,0,1);
       i!=A && i!=B && A!=B?kth(1+c,i,A,B):0"
   discard. 0 r. {h/3},3,1,1,-1
 
@@ -27170,7 +27170,7 @@ _opacity3d :
                 skip ${4={-pi}},${5={pi}},${6={-pi}},${7={pi}}
                 check "${8=512}>0 && ${9=$8}>0 && ${10=64}>0 && ${11=$10}>0 && ${12=$11}>0 && \
                         ${13=2%}>=0 && ${14=10%}>=0"
-  e[^-1] "Input 3D object from parametric surface ($1,$2,$3)."
+  e[^-1] "Input 3D object from parametric surface (${1-3})."
   # Compute (x(a,b),y(a,b),z(a,b)) and normalize it.
   ($4,$5;$4,$5^$6,$6;$7,$7) r. $8,$9,1,2,3 channels. 0,2
   f. "a=i(x,y,0,0);b=i(x,y,0,1);!c?$1:c==1?$2:$3"
@@ -27180,7 +27180,7 @@ _opacity3d :
   r. {w*h},3,1,1,-1
 
   # Extract 3D surface.
-  pointcloud. 1 r. $10,$11,$12,1,0 b. $13,0
+  pointcloud. 1 r. ${10-12},1,0 b. $13,0
   isosurface3d. $14
   c3d. n3d. *3d. {$xmax-$xmin},{$ymax-$ymin},{$zmax-$zmin} => [3D\ parametric]
 
@@ -27256,7 +27256,7 @@ pca_patch3d : check "isint(${1=7},1) && isint(${2=1000},1) && isint(${3=3000},1)
 #@cli : Input 3D point at specified coordinates.
 #@cli : $ repeat 1000 { a:=$>*pi/500 point3d {cos(3*$a)},{sin(2*$a)},0 color3d[-1] ${-rgb} } add3d
 +point3d :
-  e[^-1] "Input 3D point ($1,$2,$3)."
+  e[^-1] "Input 3D point (${1-3})."
   1,17,1,1,67.5,73.5,109.5,103.5,51.5,100.5,1,1,${1-3},1,0,200,200,200,1 => [3D\ point]
 
 #@cli pointcloud3d
@@ -27284,7 +27284,7 @@ pointcloud3d :
 #@cli : $ torus3d 100,20 pose3d 0.152437,1.20666,-0.546366,0,-0.535962,0.559129,1.08531,0,1.21132,0.0955431,\
 # 0.548966,0,0,0,-206,1 snapshot3d 400
 pose3d :
-  e[^-1] "Apply 3D pose matrix [ $1,$2,$3,$4; $5,$6,$7,$8; $9,$10,$11,$12 ] to 3D object$?."
+  e[^-1] "Apply 3D pose matrix [ ${1-4}; ${5-8}; ${9-12} ] to 3D object$?."
   foreach {
     if ${-_is_mesh3d}
       if "i[6] && i[7]"
@@ -27519,12 +27519,12 @@ _primitives3d :
 #@cli : Generate 3D xy,xz,yz projection planes from specified volumetric images.
 #@cli : Default values: 'x=y=z=50%', 'is_bounding_box=1' and 'nb_subdividions=5'
 projections3d : skip "${1=50%},${2=50%},${3=50%}" check "isbool(${4=1}) && isint(${5=5},1)"
-  e[^-1] "Generate 3D projection planes (XY,XZ,ZY) from image$?, from point ($1,$2,$3)."
+  e[^-1] "Generate 3D projection planes (XY,XZ,ZY) from image$?, from point (${1-3})."
   foreach { +projections3d ${1-4} k. }
 
 # Fast version that avoid image copy.
 +projections3d : skip "${1=50%},${2=50%},${3=50%}" check "isbool(${4=1}) && isint(${5=5},1)"
-  e[^-1] "Generate 3D projection planes (XY,XZ,ZY) from image$?, from point ($1,$2,$3)."
+  e[^-1] "Generate 3D projection planes (XY,XZ,ZY) from image$?, from point (${1-3})."
   foreach {
     w,h,d,x,y,z:="[ w,h,d,
                     round([ cut(ispercentage($1)?$1*w:$1,0,w-1),
@@ -27569,7 +27569,7 @@ projections3d : skip "${1=50%},${2=50%},${3=50%}" check "isbool(${4=1}) && isint
 #@cli : $ quadrangle3d -10,-10,10,10,-10,10,10,10,10,-10,10,10 repeat 10 { +rotate3d[-1] 0,1,0,30 \
 # color3d[-1] ${-rgb},0.6 } add3d mode3d 2
 +quadrangle3d :
-  e[^-1] "Input 3D quadrangle ($1,$2,$3)-($4,$5,$6)-($7,$8,$9)-($10,$11,$12)."
+  e[^-1] "Input 3D quadrangle (${1-3})-(${4-6})-(${7-9})-(${10-12})."
   1,29,1,1,67.5,73.5,109.5,103.5,51.5,100.5,4,1,${1-12},4,0,1,2,3,200,200,200,1 => [3D\ quadrangle]
 
 #@cli random3d : nb_points>=0
@@ -27625,7 +27625,7 @@ _reverse3d :
 #@cli : Input 3x3 rotation matrix with specified axis and angle (in deg).
 #@cli : $ rotation3d 1,0,0,0 rotation3d 1,0,0,90 rotation3d 1,0,0,180
 rotation3d :
-  e[^-1] "Input 3D rotation matrix around axis ($1,$2,$3) with angle $4 deg."
+  e[^-1] "Input 3D rotation matrix around axis (${1-3}) with angle $4 deg."
   3,3,1,1,{"rot(${1-4}°)"} => [3D\ rotation]
 
 #@cli sierpinski3d : _recursion_level>=0,_width,_height
@@ -27658,35 +27658,35 @@ _sierpinski3d :
      3;3;4;2)
     1,15,1,1,200 1,5,1,1,1 a[-3--1] y
   return fi
-  _sierpinski3d $1,$2,$3,\
+  _sierpinski3d ${1-3},\
                  {($1+$4)/2},{($2+$5)/2},{($3+$6)/2},\
                  {($1+$4+$7+$10)/4},{($2+$5+$8+$11)/4},{($3+$6+$9+$12)/4},\
                  {($1+$10)/2},{($2+$11)/2},{($3+$12)/2},\
                  {($1+$13)/2},{($2+$14)/2},{($3+$15)/2},\
                  {$16-1}
   _sierpinski3d {($1+$4)/2},{($2+$5)/2},{($3+$6)/2},\
-                 $4,$5,$6,\
+                 ${4-6},\
                  {($4+$7)/2},{($5+$8)/2},{($6+$9)/2},\
                  {($1+$4+$7+$10)/4},{($2+$5+$8+$11)/4},{($3+$6+$9+$12)/4},\
                  {($4+$13)/2},{($5+$14)/2},{($6+$15)/2},\
                  {$16-1}
   _sierpinski3d {($1+$4+$7+$10)/4},{($2+$5+$8+$11)/4},{($3+$6+$9+$12)/4},\
                  {($4+$7)/2},{($5+$8)/2},{($6+$9)/2},\
-                 $7,$8,$9,\
+                 ${7-9},\
                  {($7+$10)/2},{($8+$11)/2},{($9+$12)/2},\
                  {($7+$13)/2},{($8+$14)/2},{($9+$15)/2},\
                  {$16-1}
   _sierpinski3d {($1+$10)/2},{($2+$11)/2},{($3+$12)/2},\
                  {($1+$4+$7+$10)/4},{($2+$5+$8+$11)/4},{($3+$6+$9+$12)/4},\
                  {($7+$10)/2},{($8+$11)/2},{($9+$12)/2},\
-                 $10,$11,$12,\
+                 ${10-12},\
                  {($10+$13)/2},{($11+$14)/2},{($12+$15)/2},\
                  {$16-1}
   _sierpinski3d {($1+$13)/2},{($2+$14)/2},{($3+$15)/2},\
                  {($4+$13)/2},{($5+$14)/2},{($6+$15)/2},\
                  {($7+$13)/2},{($8+$14)/2},{($9+$15)/2},\
                  {($10+$13)/2},{($11+$14)/2},{($12+$15)/2},\
-                 $13,$14,$15,\
+                 ${13-15},\
                  {$16-1}
 
 #@cli size3d
@@ -28195,7 +28195,7 @@ subdivide3d :
 #@cli : Default values: 'resolution=1024', 'm=8', 'n1=1', 'n2=5' and 'n3=8'.
 #@cli : $ superformula3d ,
 +superformula3d : check "${1=1024}>1 && ${2=8}>=1" skip ${3=1},${4=5},${5=8}
-  e[^-1] "Input 2D superformula curve, with resolution $1, m=$2 and (n1,n2,n3)=($3,$4,$5)."
+  e[^-1] "Input 2D superformula curve, with resolution $1, m=$2 and (n1,n2,n3)=(${3-5})."
   res:=round($1)
 
   # Define object header and vertices.
@@ -28575,7 +28575,7 @@ _texturize3d :
 #@cli : Input 3D triangle at specified coordinates.
 #@cli : $ repeat 100 { a:=$>*pi/50 triangle3d 0,0,0,0,0,3,{cos(3*$a)},{sin(2*$a)},0 color3d[-1] ${-rgb} } add3d
 +triangle3d :
-  e[^-1] "Input 3D triangle ($1,$2,$3)-($4,$5,$6)-($7,$8,$9)."
+  e[^-1] "Input 3D triangle (${1-3})-(${4-6})-(${7-9})."
   1,25,1,1,67.5,73.5,109.5,103.5,51.5,100.5,3,1,${1-9},3,0,1,2,200,200,200,1 => [3D\ triangle]
 
 #@cli volume3d
@@ -28871,7 +28871,7 @@ apply_tiles : check "${2=10%}>0 && ${3=10%}>0 && ${4=10%}>0 && ${5=0}>=0 && ${6=
   _gmic_s="$?" v + _$0 "$1",${2--1}
 
 _apply_tiles :
-  e[0--3] "Apply command '$1' to $2x$3x$4 tiles of image$?, with overlaps ($5,$6,$7) and "\
+  e[0--3] "Apply command '$1' to $2x$3x$4 tiles of image$?, with overlaps (${5-7}) and "\
           ${"arg0 $8,dirichlet,neumann,periodic,mirror"}" boundary conditions."
   foreach {
     bw:=cut(round(ispercentage($2)?w*$2:$2),1,w)
@@ -35197,7 +35197,7 @@ _frame_cube :
 #@cli : Default values: 'size_y=size_x', 'fuzziness=5', 'smoothness=1' and 'R=G=B=A=255'.
 #@cli : $ image.jpg frame_fuzzy 20
 frame_fuzzy : skip ${2=$1},${3=5},${4=1},${5=255},${6=$5},${7=$6},${8=255}
-  e[^-1] "Draw $1x$2 fuzzy frame on image$?, with fuzziness $3, smoothness $4 and RGBA color ($5,$6,$7,$8)."
+  e[^-1] "Draw $1x$2 fuzzy frame on image$?, with fuzziness $3, smoothness $4 and RGBA color (${5-8})."
   to_rgba
   foreach {
     100%,100%,1,1,1
@@ -35294,7 +35294,7 @@ frame_pattern : check $1>=3 skip "${2=0},${3=0}"
 #@cli : Default values: 'size_x=size_y=5%, 'radius=30%', 'smoothness=0' and 'col=0,0,0,255'.
 frame_round : check "${1=5%}>=0 && ${2=$1}>=0 && ${3=30%}>=0 && ${4=0}>=0" skip "${5=255},${6=$5},${7=$5},${8=255}"
   e[^-1] "Insert $1x$2 round frame on image$?, with radius $3, smoothness $4 and color (${5--1})."
-  if !max($1,$2,$3) return fi
+  if !max(${1-3}) return fi
   foreach {
     fwM,fhM:=round([w,h]/2)
     fw,fh:=round([ispercentage($1)?lerp(0,$fwM,$1):$1,ispercentage($2)?lerp(0,$fhM,$2):$2])
@@ -35839,7 +35839,7 @@ brushify : check ${"is_image_arg $1"}" &&"\ # $1: [brush]
     s={0,s} nm={0,n} to_rgb[0] =>[0] img
 
     # Generate set of random points with orientations.
-    +diffusiontensors[img] $9,$10,$11,$12 => geometry
+    +diffusiontensors[img] ${9-12} => geometry
     +channels[geometry] 0 sh[geometry] 2 +[-2,-1] ^. 0.3 quantize. $2,0 *. -1 +. $2 -. 1 => contours
     1,{img,max(1,ispercentage($8)?wh*$8:$8)} rand. 0,{img,w-1} +rand. 0,{img,h-1} a[-2,-1] c => pts
     +to_rgba[img] => res
@@ -36670,14 +36670,14 @@ stained_glass : check "${1=40%}>=0 && ${2=0.2}>=0" skip ${3=0}
 stars : check "${1=10%}>=0 && ${2=1}>=0 && ${3=32}>0 && ${4=5}>=1 && ${5=0.38}>=0 && $5<=1 && ${6=0.5}>=0"
         skip ${7=200},${8=$7},${9=$8},${10=1}
   e[^-1] "Add $1 random stars to image$?, with depth $2, size $3, $4 branches, thickness $5, smoothness $6,
-          color ($7,$8,$9) and opacity $10."
+          color (${7-9}) and opacity $10."
   if !$1 return fi
 
   # Generate star sprites.
   star3d $4,$5 col3d. 255 *3d. $3
   l. { repeat 4 { {round(2*$3)},{round(2*$3)} j3d. [0],50%,50%,0,1,2,0,0 r3d[0] 0,0,1,-90 } rm[0] }
   autocrop[-4--1] 0 rs[-4--1] ,$3 b[-4--1] $6,0 r[-4--1] 100%,100%,1,4
-  repeat 4 { sh[{-1-$>}] 0,2 fc. $7,$8,$9 rm. }
+  repeat 4 { sh[{-1-$>}] 0,2 fc. ${7-9} rm. }
 
   # Draw stars on selected images.
   repeat $!-1 { [-4--1] l[$>,-4--1] {
@@ -36998,9 +36998,9 @@ flower : skip ${1=30},${2=6},${3=0},${4=0},${5=50%},${6=50%},${7=3}
   e[^-1] "Apply flower deformation to image$?, with amplitude $1, frequency $2, offset $3, angle $4 deg. and
           center point ($1,$2)."
   if ispercentage($3)
-    transform_polar "r + (R*$3) + R*$1/100*cos(a*$2+$4*pi/180)","a",$5,$6,$7
+    transform_polar "r + (R*$3) + R*$1/100*cos(a*$2+$4*pi/180)","a",${5-7}
   else
-    transform_polar "r + $3 + R*$1/100*cos(a*$2+$4*pi/180)","a",$5,$6,$7
+    transform_polar "r + $3 + R*$1/100*cos(a*$2+$4*pi/180)","a",${5-7}
   fi
 
 #@cli kaleidoscope : _center_x[%],_center_y[%],_radius,_angle,\
@@ -37174,7 +37174,7 @@ spherize : check "${1=50%}>=0 && ${3=0}>=0 && ${6=1}>0 && isint(${8=1},0,2)"
 #@cli : Default values: 'x=y=50%', 'angle=90', 'boundary_conditions=3', 'is_antisymmetry=0' and 'swap_sides=0'.
 #@cli : $ image.jpg +symmetrize 50%,50%,45 +symmetrize[-1] 50%,50%,-45
 symmetrize : skip ${1=50%},${2=50%},${3=90},${4=3},${5=0},${6=0}
-  e[^-1] "Symmetrize image$? with respect to the axis ($1,$2,$3 deg.)."
+  e[^-1] "Symmetrize image$? with respect to the axis (${1-3} deg.)."
   theta:=deg2rad($3) u,v:=cos($theta),sin($theta)
   if $6 symmetry_cond=A<0 else symmetry_cond=A>0 fi
   foreach {
@@ -37537,7 +37537,7 @@ shuffle :
 #@cli : Default values: 'dx=3', 'dy=dx' and 'dz=0'.
 #@cli : $ image.jpg +spread 3
 spread : check "${1=3}>=0 && ${2=$1}>=0 && ${3=0}>=0"
-  e[^-1] "Spread pixel of image$? randomly, with amplitudes ($1,$2,$3)."
+  e[^-1] "Spread pixel of image$? randomly, with amplitudes (${1-3})."
   foreach {
     sx,sy,sz:=ispercentage($1)?w*$1:$1,ispercentage($2)?h*$2:$2,ispercentage($3)?d*$3:$3
     100%,100%,100%,3
@@ -38738,7 +38738,7 @@ register_nonrigid : check ${is_image_arg\ $1}" && ${2=0.2}>=0 && ${3=7}>0 && ${4
           precision $3 and $4 scale(s)."
   pass$1 0 equalize. n. 0,255
   repeat $!-1 {
-    +equalize[$>] n. 0,255 +displacement.. .,$2,$3,$4 rm..
+    +equalize[$>] n. 0,255 +displacement.. .,${2-4} rm..
     warp[$>] .,1,1,1 rm.
   } rm.
 
@@ -38821,7 +38821,7 @@ transition : check ${is_image_arg\ $1}" && $2>=0 && ${3=0}>=0 && $3<=100" skip $
 #@cli : $ image.jpg +blur 5 transition3d 9 display_rgba
 transition3d : check "isint(${1=10},2) && isint(${2=3},1) && isint(${3=$2},1)"
                skip ${4=1},${5=1},${6=0},${7=1}
-  e[^-1] "Create 3D transition sequence between image$?, with $1 frames, $2x$3 tiles and rotation axis ($4,$5,$6).\n"
+  e[^-1] "Create 3D transition sequence between image$?, with $1 frames, $2x$3 tiles and rotation axis (${4-6}).\n"
   if $!<2 return fi
   slices 0 to_rgb r ${-max_whds},3
   off=0 repeat $!-1 { l[{$>+$off},{$>+$off+1}] {
@@ -47377,7 +47377,7 @@ fx_array_fade : check "isint(${1=2},1) && isint(${2=2},1) && inrange(${3=0},0,10
   shift -$3%,-$4%,0,0,2
 
 fx_array_fade_preview :
-  fx_array_fade $1,$2,$3,$4,$5,$6,$7,0
+  fx_array_fade ${1-7},0
 
 #@gui Array [Mirrored] : fx_array_mirror, fx_array_mirror_preview(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -47410,7 +47410,7 @@ fx_array_mirror :
   array_mirror $1,$4,$6
 
 fx_array_mirror_preview :
-  fx_array_mirror $1,$2,$3,$4,$5,0,$7
+  fx_array_mirror ${1-5},0,$7
 
 #@gui Array [Random] : fx_array_random, fx_array_random(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -47459,7 +47459,7 @@ fx_array :
   array $1,$2,$6
 
 fx_array_preview :
-  fx_array $1,$2,$3,$4,$5,0
+  fx_array ${1-5},0
 
 #@gui Ascii Art : fx_asciiart, fx_asciiart_preview(0)+
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -48178,7 +48178,7 @@ fx_montage_preview :
 fx_puzzle :
   foreach {
     w,h={w},{h} to_rgb
-    puzzle $w,$h,$1,$2,$3,$4,$5
+    puzzle $w,$h,${1-5}
     +b. $6%,0 g. xy +[-2,-1] n. -$7,$7 +[0,-1] # Relief
     +b. $8%,0 n. 0,1 *. -1 +. 1 n. {(255-$9)/255},1 *[0,-1] c 0,255 # Outline
     if $10!=100||$11||$12||$13||$14||$15||$16
@@ -48291,7 +48291,7 @@ fx_shuffle_patches :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2014/01/13</i>.</small>")
 fx_taquin :
-  to_a foreach { srand $11 taquin $1,$2,$3,$4,$5%,$6,${7-10} }
+  to_a foreach { srand $11 taquin ${1-4},$5%,$6,${7-10} }
 
 #@gui Tileable Rotation : fx_rotate_tileable, fx_rotate_tileable_preview(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -48408,7 +48408,7 @@ fx_parameterize_tiles :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_shift_tiles :
-  to_rgba shift_tiles $1,$2,$3
+  to_rgba shift_tiles ${1-3}
   if $4<1 repeat $! { s. c *. $4 a[-4--1] c mv. 0 } fi
 
 #@gui Tiled Rotation : fx_rotate_tiles, fx_rotate_tiles(1)
@@ -48483,7 +48483,7 @@ _fx_bokeh8 : shape_circle $1 # Circle
 
 # [Internal] Draw one step of bokeh with specified geometry on last image.
 # $1=density, $2=size(in %), $3=outline(in %), $4=shade (in [0,1]), $5=smoothness (in %),
-# $6,$7,$8,$9=RGBA (in [0,255]), $10 = color dispersion (in [0,1])
+# ${6-9}=RGBA (in [0,255]), $10 = color dispersion (in [0,1])
 _fx_bokeh :
   radius1:=r=max(w,h)*$2%;r+1-(r%2)
   radius2:=r=$radius1-($radius1*$3%);r+1-(r%2)
@@ -48538,7 +48538,7 @@ _fx_bokeh :
 fx_brushify :
   _fx_brushify $*
   s0=0--3 s1=1--2 s2=0--2
-  l[${s{!$1?0:$1==1?1:2}},-1] { brushify[^-1] .,$3,{$5%},$6,$9,$10,$11,$12%,$13,$14,$15,$16,$17,$18 rm. }
+  l[${s{!$1?0:$1==1?1:2}},-1] { brushify[^-1] .,$3,{$5%},$6,${9-11},$12%,${13-18} rm. }
 
 _fx_brushify : # Insert brush at the end of the list
   N:=0.9*$4
@@ -48849,8 +48849,8 @@ fx_ghost :
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_hardsketchbw :
   b $3
-  if $7==4 foreach { +hardsketchbw $1,$2,$4,$5,$6 blend hardlight } return fi
-  hardsketchbw $1,$2,$4,$5,$6
+  if $7==4 foreach { +hardsketchbw $1,$2,${4-6} blend hardlight } return fi
+  hardsketchbw $1,$2,${4-6}
   if $7&1 negate fi
   if $7==2 r 100%,100%,1,4 repeat $! { sh[$>] 3 *. -2 +. {2*255} c. 0,255 rm. }
   elif $7==3 r 100%,100%,1,4 repeat $! { sh[$>] 3 *. 2 c. 0,255 rm. }
@@ -48965,7 +48965,7 @@ fx_kuwahara :
 fx_linify :
   foreach {
     if $7 _debug=1 w ${-fitscreen[]\ {[w,h]}},0,"[Preview] G'MIC: Linify" fi
-    linify $1,$2,$3%,$4,$5,$6
+    linify $1,$2,$3%,${4-6}
   }
 
 fx_linify_preview :
@@ -49757,7 +49757,7 @@ fx_polygonize :
   polygonize $1,$2,{$3^2},$4,$5
   if $9 foreach { # has outline
     +norm g. xy,1 !=[-2,-1] 0 -|[-2,-1] r. 100%,100%,1,4
-    replace_color. 0,0,1,1,1,1,$6,$7,$8,$9
+    replace_color. 0,0,1,1,1,1,${6-9}
     blend alpha
   } fi
 
@@ -50383,7 +50383,7 @@ fx_shapeism :
     rprogress 97
     rm[1]
     channels. 0 +!=. 0 blend[0,-1] shapeaverage0 *[1] 255 a c
-    i[0] 100%,100%,1,4 fc[0] $14,$15,$16,$17
+    i[0] 100%,100%,1,4 fc[0] ${14-17}
     blend alpha
     rprogress 100
   }
@@ -50954,7 +50954,7 @@ fx_blackandwhite :
       +[-4--1] c. 0,255 # Compose them with the B&W image
     fi
   rv a c } mv. 0 } # Re-compose opacity and loop to next image
-  if $18 normalize_local $18,$19,$20,2%,1,0,255 fi
+  if $18 normalize_local ${18-20},2%,1,0,255 fi
   if $22 n 0,255 fi
   if $21 to_pseudogray $21,1 fi
 
@@ -50989,7 +50989,7 @@ fx_charcoal :
       if !$15 ==[0] 0 fi
       -|
       +*[0] $10 +*[0] $11 *[0] $9
-      a[-3--1] c replace_color 0,0,0,0,0,$12,$13,$14
+      a[-3--1] c replace_color 0,0,0,0,0,${12-14}
       r $w,$h,1,100%,2
     }
     a c
@@ -51742,11 +51742,11 @@ fx_ink_wash :
     split_opacity l[0] {
       fx_pencilbw. $1,$2,0,0,0
       if $3==1 continue
-      elif !$3 fx_smooth_anisotropic. 60,$4,$5,$6,1.1,0.8,30,2,0,1,1,0,1,16
+      elif !$3 fx_smooth_anisotropic. 60,${4-6},1.1,0.8,30,2,0,1,1,0,1,16
       fi
       if $7==1 normalize_local. 2,6,5,24,1,0,255
       elif $7==2 normalize_local. 2,6,5,24,1,0,255 fx_contrast_swm 2,0,0.512
-      elif $7==3 fx_normalize_local. $8,$9,$10,$11,1,3,0
+      elif $7==3 fx_normalize_local. ${8-11},1,3,0
       fi
     }
     a c
@@ -52055,7 +52055,7 @@ fx_channel_processing :
     l. {
       split_opacity rv to_rgb.
       fx_start_mix $11,$12
-      ac. "_fx_channel_processing $1,$2,$3,$4,$5,$6,$7,$8,$9,$10",$13,1
+      ac. "_fx_channel_processing ${1-10}",$13,1
       fx_end_mix $11
       if $!!=3 rv a c fi
     }
@@ -54001,7 +54001,7 @@ fx_hsv_equalizer :
 
 fx_hsv_equalizer_preview :
   l. {
-    if !$1 fx_hsv_equalizer $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16
+    if !$1 fx_hsv_equalizer ${1-16}
     else
       to_rgb rgb2hsv s c
       (0,359) r. ..,{{0,h}/10},1,1,3 . f. 1 #create lower band
@@ -54725,7 +54725,7 @@ fx_select_color :
 fx_selective_desaturation :
   foreach {
     to_color split_opacity l[0] {
-      +fc $1,$2,$3
+      +fc ${1-3}
       -[1] [0] norm[1] /[1] {1e-6+iM}
       if $4 *[1] -{max(0.01,$5)} +[1] 1
       else >=[1] {5*$5}%
@@ -55843,7 +55843,7 @@ _fx_local_orientation :
   }
 
 fx_local_orientation :
-  ac "_fx_local_orientation $1,$2,$3,$4",$5,2
+  ac "_fx_local_orientation ${1-4}",$5,2
 
 #@gui Morphological Filter : fx_morphological, fx_morphological_preview(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -56066,7 +56066,7 @@ fx_custom_deformation :
     +norm. .
     f.. $str"($1)"
     f. $str"($2)"
-    a[-2,-1] c warp.. .,$3,$4,$5,1 rm.
+    a[-2,-1] c warp.. .,${3-5},1 rm.
   mv. 0 }
 
 #@gui Circle Transform : fx_circle_transform, fx_circle_transform_preview(1)
@@ -56803,7 +56803,7 @@ fx_rotoidoscope :
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_kaleidoscope :
   if !$7 to_a fi
-  shift $3%,$4%,0,0,2 kaleidoscope $1%,$2%,$5,$6,$7
+  shift $3%,$4%,0,0,2 kaleidoscope $1%,$2%,${5-7}
 
 #@gui Kaleidoscope [Symmetry] : fx_symmetrizoscope, fx_symmetrizoscope(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -56912,7 +56912,7 @@ fx_page_curl :
     csize:=max(5,max(1,norm($cvx,$cvy))/(2-pi*$4%)/min(w,h)*100)
 
     if $1<3 axes=${"arg0 $1,xy,y,x"} mirror $axes fi
-    +_$0 $csize,$cangle,$4,$bmode,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$ha
+    +_$0 $csize,$cangle,$4,$bmode,${7-19},$ha
     if $1<3 mirror $axes fi
 
     if !$bmode" || "0$_is_preview k.
@@ -57336,7 +57336,7 @@ fx_map_sphere :
       r. [$>],[$>],1,4 -[$>,-1]
     }
   fi
-  map_sphere $1,$2,$3,$4,$10,$11
+  map_sphere ${1-4},$10,$11
   if $9
     repeat $! {
       (${RGBA$>}) y. c r. [$>],[$>],1,4 +[$>,-1]
@@ -58138,7 +58138,7 @@ _fx_blur_gaussian :
 
 fx_blur_gaussian :
   if !$4 to_a fi
-  ac "_fx_blur_gaussian $1,$2,$3,$4",$5,$6
+  ac "_fx_blur_gaussian ${1-4}",$5,$6
 
 #@gui Blur [Glow] : fx_glow, fx_glow(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -59318,7 +59318,7 @@ fx_rain_preview :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_shade_stripes :
-  ac "shade_stripes $1,$2,$3,$4",$5,$6
+  ac "shade_stripes ${1-4}",$5,$6
 
 #@gui Rebuild From Similar Blocks : fx_rebuild_from_similar_blocks, fx_rebuild_from_similar_blocks(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -59760,7 +59760,7 @@ fx_freaky_details :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_normalize_local :
-  ac "normalize_local $1,$2,$3,$4,$5,0,255",$6
+  ac "normalize_local ${1-5},0,255",$6
 
 #@gui Local Processing : fx_local_processing, fx_local_processing(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -60018,7 +60018,7 @@ _fx_sharpen_multiscale :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_unsharp_octave :
-  ac "gui_parallel_overlap \"unsharp_octave $1,$2,$3,$4\",$6,$7",$5,1
+  ac "gui_parallel_overlap \"unsharp_octave ${1-4}\",$6,$7",$5,1
 
 #@gui Sharpen [Richardson-Lucy] : fx_unsharp_richardsonlucy, fx_unsharp_richardsonlucy
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -60055,7 +60055,7 @@ fx_unsharp_richardsonlucy :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_sharpen_shock :
-  ac "repeat $5 { sharpen $1,$2,$3,$4 c 0,255 }",$6,1
+  ac "repeat $5 { sharpen ${1-4} c 0,255 }",$6,1
 
 #@gui Sharpen [Texture] : fx_sharpen_texture, fx_sharpen_texture(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -60121,7 +60121,7 @@ _fx_unsharp :
   } mv. 0 }
 
 fx_unsharp :
-  ac "_fx_unsharp $1,$2,$3,$4,$5,$6,$7,$8,$9",$10,1
+  ac "_fx_unsharp ${1-9}",$10,1
 
 #@gui Split Details [Alpha] : fx_split_details_alpha, fx_split_details_alpha_preview(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -60183,7 +60183,7 @@ fx_split_details_gaussian :
   foreach {
     nm=${-gui_layer_name}
     pos=${-gui_layer_pos}
-    split_details $1,$2,$3
+    split_details ${1-3}
     +[^0] 128 c[^0] 0,255 round
     repeat $!-1 { =>[{1+$>}] "mode(grainmerge), name"($nm" [scale ""#"{1+$>}"]), pos("$pos")" }
     =>[0] "name"($nm" [residual]), pos("$pos")"
@@ -60880,7 +60880,7 @@ fx_blend_fade :
   to_colormode 4
   _gb_fwd $7
   if !$1 [0],[0],1,1,"$11"
-  else _fx_blend_fade$1 $8,$9,$10 r. [0],[0],1,1,3
+  else _fx_blend_fade$1 ${8-10} r. [0],[0],1,1,3
   fi
   n. {-($!-2)*$3},{($!-2)*(1+$3)}
   -. {$2*(1+$3)*($!-2)}
@@ -61085,7 +61085,7 @@ fx_append_tiles_preview :
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_morph_layers :
   if ${4=0} _fx_revert_layers fi
-  to_rgb morph $1,$2,$3
+  to_rgb morph ${1-3}
 
 #@gui Multiscale Operator : fx_apply_multiscale, fx_apply_multiscale_preview(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -61195,7 +61195,7 @@ fx_pack_preview : skip "${8=}"
   if !$! return fi
   w,h={w},{h}
   filled=0 repeat $! { filled={$>,$filled+w*h} }
-  fx_pack $1,$2,$3,$4,$5,$6,0
+  fx_pack ${1-6},0
   area:=wh
   to_rgba rs $w,$h
   i[0] $w,16,1,4,255 t[0] "Filled: "{round(100*$filled/$area)}%,3,1,14,1,0,0,0,255
@@ -61348,10 +61348,10 @@ fx_stroke_preview :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_tiles2layers :
-  split_tiles $1,$2,$3
+  split_tiles ${1-3}
 
 fx_tiles2layers_preview :
-  split_tiles $1,$2,$3 to_rgba frame xy,1,0,0,0,255 frame xy,3,0,0,0,0 append_tiles ,
+  split_tiles ${1-3} to_rgba frame xy,1,0,0,0,255 frame xy,3,0,0,0,0 append_tiles ,
 
 #@gui Tones to Layers : fx_tones2layers, fx_tones2layers_preview(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -62109,7 +62109,7 @@ fx_light_leaks_preview :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_light_patch :
-  foreach { split_opacity ac[0] "light_patch $1,$2,$3",$4 a c }
+  foreach { split_opacity ac[0] "light_patch ${1-3}",$4 a c }
 
 #@gui Light Rays : fx_lightrays, fx_lightrays(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -63321,7 +63321,7 @@ fx_liquid_marble_preview :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>Preben Soeberg</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_marble :
-  foreach { split_opacity marble[0] {$1/10},{$2/10},$3,$4,$5,$6,$7,$8,$9%,$10% a c }
+  foreach { split_opacity marble[0] {$1/10},{$2/10},${3-8},$9%,$10% a c }
 
 #@gui Maze : fx_maze, fx_maze
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -64189,7 +64189,7 @@ fx_polka_dots :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_color_ellipses :
-  color_ellipses $1,$2,$3
+  color_ellipses ${1-3}
 
 #@gui Random Pattern : fx_random_pattern, fx_random_pattern_preview(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -64528,7 +64528,7 @@ fx_stained_glass :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2012/10/01</i>.</small>")
 fx_stars :
-  foreach { split_opacity stars[0] $1%,$2,$3,$4,$5,$6%,${7-9},{$10/255} a c }
+  foreach { split_opacity stars[0] $1%,${2-5},$6%,${7-9},{$10/255} a c }
 
 #@gui Stencil : fx_stencil, fx_stencil(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -64543,10 +64543,10 @@ fx_stars :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_stencil :
-  if !$5 norm stencil $1,$2,$3
-  elif $5==1 stencil $1,$2,$3
+  if !$5 norm stencil ${1-3}
+  elif $5==1 stencil ${1-3}
   else repeat $! {
-    +norm. stencil. $1,$2,$3 >=. 50% blend[-2,-1] shapeaverage0
+    +norm. stencil. ${1-3} >=. 50% blend[-2,-1] shapeaverage0
   mv. 0 } fi
   if $6 to_rgba replace_color 0,0,0,0,0,255,0,0,0,0 fi
   if $4 smooth {30*$4},0,1,1 fi
@@ -64739,7 +64739,7 @@ fx_triangular_pattern :
     repeat (da_size(),k,
       F = I[k];
       polygon(#0,3,F,$9%,u([255,255,255]));
-      polygon(#0,-3,F,$13%/3,0xFFFFFFFF,$10,$11,$12,255);
+      polygon(#0,-3,F,$13%/3,0xFFFFFFFF,${10-12},255);
     )"
   rm.
   r[0] $W,$H,1,100%,2
@@ -64871,7 +64871,7 @@ fx_draw_whirl :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_whirls :
-  ac "whirls $1,$2,$3,$4",$5
+  ac "whirls ${1-4}",$5
 
 #@gui ____<b>Rendering</b>
 #-------------------------
@@ -65109,21 +65109,21 @@ fx_coloredobject3d_preview :
   } rm.
 
 _fx_coloredobject3d_0 : plane3d 1 *3d. $1,$2,1
-_fx_coloredobject3d_1 : box3d 1 *3d. $1,$2,$3
-_fx_coloredobject3d_2 : pyramid3d 1,1 *3d. $1,$2,$3
+_fx_coloredobject3d_1 : box3d 1 *3d. ${1-3}
+_fx_coloredobject3d_2 : pyramid3d 1,1 *3d. ${1-3}
 _fx_coloredobject3d_3 : sphere3d 1 *3d. 1,{2*$2},{2*$3}
 _fx_coloredobject3d_4 : torus3d $1,{$2/2},100,50 *3d. $3,0.5,0.5
-_fx_coloredobject3d_5 : gyroid3d 24 *3d. $1,$2,$3
-_fx_coloredobject3d_6 : weird3d 32 *3d. $1,$2,$3
-_fx_coloredobject3d_7 : cup3d 128 *3d. $1,$2,$3
+_fx_coloredobject3d_5 : gyroid3d 24 *3d. ${1-3}
+_fx_coloredobject3d_6 : weird3d 32 *3d. ${1-3}
+_fx_coloredobject3d_7 : cup3d 128 *3d. ${1-3}
 _fx_coloredobject3d_preview_0 : plane3d 1 *3d. $1,$2,1
-_fx_coloredobject3d_preview_1 : box3d 1 *3d. $1,$2,$3
-_fx_coloredobject3d_preview_2 : pyramid3d 1,1 *3d. $1,$2,$3
+_fx_coloredobject3d_preview_1 : box3d 1 *3d. ${1-3}
+_fx_coloredobject3d_preview_2 : pyramid3d 1,1 *3d. ${1-3}
 _fx_coloredobject3d_preview_3 : sphere3d 1 *3d. 1,{2*$2},{2*$3}
 _fx_coloredobject3d_preview_4 : torus3d $1,{$2/2},100,50 *3d. $3,0.5,0.5
-_fx_coloredobject3d_preview_5 : gyroid3d 8 *3d. $1,$2,$3
-_fx_coloredobject3d_preview_6 : weird3d 12 *3d. $1,$2,$3
-_fx_coloredobject3d_preview_7 : cup3d 64 *3d. $1,$2,$3
+_fx_coloredobject3d_preview_5 : gyroid3d 8 *3d. ${1-3}
+_fx_coloredobject3d_preview_6 : weird3d 12 *3d. ${1-3}
+_fx_coloredobject3d_preview_7 : cup3d 64 *3d. ${1-3}
 
 #@gui 3D Elevation : fx_elevation3d, fx_elevation3d_preview(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -67237,7 +67237,7 @@ fx_pixel_stretch :
 fx_plasma :
   if $5 to_rgba else to_rgb fi
   if $4 rand 0,255 fi
-  plasma $1,$2,$3 n 0,255
+  plasma ${1-3} n 0,255
   balance_gamma ${6-8}
 
 #@gui Quick Copyright : fx_quick_copyright, fx_quick_copyright_preview(1)
@@ -68063,7 +68063,7 @@ _fx_symmetric_shape2d_preview :
     "{"$cx5,$cy5"}"\ # Control point 5
     "{"$cx6,$cy6"}"\ # Control point 6
     "{$22}"\ # Drawing mode
-    "{$23,$24,$25}"\ # Color
+    "{${23-25}}"\ # Color
     "{$26}" # Opacity
 
 #@gui Tree : fx_tree, fx_tree_preview(1)
@@ -68762,7 +68762,7 @@ fx_inpaint_pde_preview :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2013/08/27</i>.</small>")
 fx_smooth_anisotropic :
-  ac "repeat $11 { smooth $1,$2,$3,$4,$5,$6,$7,$8,$9,$10 }",$12 c 0,255
+  ac "repeat $11 { smooth ${1-10} }",$12 c 0,255
 
 #@gui Smooth [Antialias] : fx_smooth_antialias, fx_smooth_antialias(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -68826,7 +68826,7 @@ fx_smooth_bilateral : skip ${5=0},${6=0}
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2013/08/27</i>.</small>")
 fx_smooth_diffusion :
-  ac "gui_parallel_overlap \"smooth $6,$1,$2,$3,$4,$5,0 c 0,255\",$8,$9",$7
+  ac "gui_parallel_overlap \"smooth $6,${1-5},0 c 0,255\",$8,$9",$7
 
 #@gui Smooth [Guided] : fx_smooth_guided, fx_smooth_guided_preview(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -68938,8 +68938,8 @@ fx_smooth_median :
 #@gui : note = note("<small>Author: <i>Jérôme Boulanger</i>.      Latest Update: <i>2015/07/01</i>.</small>")
 fx_smooth_nlmeans:
   foreach {
-    if s==1 nlmeans $1,$2,$3,-_fx_smooth_nlmeans$4 # Handle separately grayscale images
-    else ac "gui_parallel_overlap \"nlmeans $1,$2,$3,-_fx_smooth_nlmeans$4\",$6,$7",$5
+    if s==1 nlmeans ${1-3},-_fx_smooth_nlmeans$4 # Handle separately grayscale images
+    else ac "gui_parallel_overlap \"nlmeans ${1-3},-_fx_smooth_nlmeans$4\",$6,$7",$5
     fi
   }
 
@@ -68976,7 +68976,7 @@ _fx_smooth_nlmeans5 :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2013/08/27</i>.</small>")
 fx_smooth_patch :
-  ac "gui_parallel_overlap \"repeat $7 { denoise $1,$2,$3,$4,$5,$6 } c 0,255\",$9,$10",$8
+  ac "gui_parallel_overlap \"repeat $7 { denoise ${1-6} } c 0,255\",$9,$10",$8
 
 #@gui Smooth [Patch-PCA] : fx_smooth_patchpca, fx_smooth_patchpca(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -69053,7 +69053,7 @@ fx_smooth_peronamalik :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2013/08/27</i>.</small>")
 fx_smooth_selective :
-  ac "gui_parallel_overlap \"repeat $4 { blur_selective $1,$2,$3 } c 0,255\",$6,$7",$5
+  ac "gui_parallel_overlap \"repeat $4 { blur_selective ${1-3} } c 0,255\",$6,$7",$5
 
 #@gui Smooth [Skin] : fx_smooth_skin, fx_smooth_skin_preview(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -69310,7 +69310,7 @@ fx_scale_dcci2x_preview :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
 fx_upscale_smart :
-  to_rgb upscale_smart $1,$2,1,$3,$4,$5 c 0,255
+  to_rgb upscale_smart $1,$2,1,${3-5} c 0,255
 
 fx_upscale_smart_preview :
   repeat $! {
@@ -69321,7 +69321,7 @@ fx_upscale_smart_preview :
       -|[-2,-1]
     else
       z.. {50-50*{-2,w}/w}%,{50-50*{-2,h}/h}%,{50+50*{-2,w}/w}%,{50+50*{-2,h}/h}%
-      rm. fx_upscale_smart. $1,$2,$3,$4,$5 c. 0,255
+      rm. fx_upscale_smart. ${1-5} c. 0,255
     fi
   mv. 0 }
 
@@ -69600,7 +69600,7 @@ fx_text_pointcloud3d_preview :
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2012/08/13</i>.</small>")
 fx_transition3d :
   f3d $7
-  transition3d $1,$2,$3,"$4","$5","$6",$8
+  transition3d ${1-3},"$4","$5","$6",$8
 
 fx_transition3d_preview :
   if $!==1 gui_warning_preview "Missing input layer" return fi
@@ -69740,7 +69740,7 @@ fx_fire_edges :
   fire_edges ${1-7} rv
 
 fx_fire_edges_preview :
-  fire_edges $1,$2,$3,$4,1,$6,0
+  fire_edges ${1-4},1,$6,0
 
 #@gui Lava Lamp : fx_lavalampbw, fx_lavalampbw_preview(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -69772,7 +69772,7 @@ fx_lavalampbw :
   if !$7 foreach { split_opacity n. 0,1 *[^-1] . rm. } fi
 
 fx_lavalampbw_preview :
-  fx_lavalampbw 2,2,1,$4,$5,$6,$7 k[0]
+  fx_lavalampbw 2,2,1,${4-7} k[0]
 
 #@gui Lissajous [Animated] : fx_animate_lissajous, fx_animate_lissajous_preview(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -70160,7 +70160,7 @@ fx_sierpinski :
   foreach {
     split_opacity l[0] {
       100%,100% sierpinski. ${1-7}
-      +fc.. $8,$9,$10 j[0] .,0,0,0,0,$11,..,255 rm[-2,-1]
+      +fc.. ${8-10} j[0] .,0,0,0,0,$11,..,255 rm[-2,-1]
     }
     a c
   }
