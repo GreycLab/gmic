@@ -2959,7 +2959,7 @@ CImg<char> gmic_getenv(const char *const varname) {
 }
 
 // Get the value of an environment variable, considering an empty value as undefined.
-//--------------------------------------------------------------------------------
+//-----------------------------------------------------------------------------------
 // (an empty variable would otherwise be a valid but meaningless path, e.g. XDG_CONFIG_HOME="").
 static CImg<char> gmic_getenv_nonempty(const char *const varname) {
   CImg<char> env = gmic_getenv(varname);
