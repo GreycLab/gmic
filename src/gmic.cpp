@@ -2501,6 +2501,7 @@ DWORD WINAPI gmic_parallel(LPVOID arg) {
 static void *gmic_parallel(void *arg) {
 #endif
   _gmic_parallel<T> &st = *(_gmic_parallel<T>*)arg;
+  bool is_failed = false;
   try {
     unsigned int nposition = 0;
     st.gmic_instance->is_debug_info = false;
@@ -2508,13 +2509,19 @@ static void *gmic_parallel(void *arg) {
                            *st.parent_images,*st.parent_image_names,
                            st.variable_sizes,0,0,st.command_selection,true);
   } catch (gmic_exception &e) {
+    is_failed = true;
+    st.exception._command.assign(e._command);
+    st.exception._message.assign(e._message);
+  } catch (...) {
+    is_failed = true;
+    CImg<char>::string("parallel").move_to(st.exception._command);
+    CImg<char>::string("Unknown exception in thread.").move_to(st.exception._message);
+  }
+  if (is_failed) // Ask all other threads to stop
     cimg_forY(*st.gmic_threads,l) {
       cimg_pragma_openmp(atomic write)
       (*st.gmic_threads)[l].gmic_instance->is_abort_thread = true;
     }
-    st.exception._command.assign(e._command);
-    st.exception._message.assign(e._message);
-  }
   return 0;
 }
 
