@@ -2309,7 +2309,7 @@ double gmic::mp_get(double *const ptrd, const unsigned int siz, const bool to_st
           if (list.size()!=2)
             throw CImgArgumentException("[" cimg_appname "_math_parser] CImg<%s>: Function 'get()': "
                                         "Variable '%s' stores %u images, cannot be returned as a single vector.",
-                                        cimg::type<T>::string(),str,list.size());
+                                        cimg::type<T>::string(),str,list.size()?list.size() - 1:0U); // Last item is the name
           dest = list[0].resize(siz,1,1,1,-1);
 
         } else { // Regular string variable
@@ -14286,6 +14286,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           if (!svalue) throw CImgArgumentException(0);
           CImgList<T>::get_unserialize(svalue,l_value + 1).move_to(g_list);
         } catch (CImgArgumentException&) {
+
+          std::fprintf(stderr,"\nDEBUG : Error = '%s'\n",e.what());
+
           error(true,0,0,
                 "Command 'input': Variable '%s' has not been assigned with command 'store'.",
                 argx);
