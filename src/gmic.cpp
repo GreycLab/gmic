@@ -263,7 +263,9 @@ CImg<T> get_copymark() const {
   unsigned int num = 0, fact = 1;
   if (pe>_data + 2) { // Try to find ending number if any
     const char *ppe = pe - 1;
-    while (ppe>_data && *ppe>='0' && *ppe<='9') { num+=fact*(*(ppe--) - '0'); fact*=10; }
+    while (ppe>_data && *ppe>='0' && *ppe<='9' && fact<1000000000U) { // At most 9 digits, to avoid overflow of 'num'
+      num+=fact*(*(ppe--) - '0'); fact*=10;
+    }
     if (ppe>_data && ppe!=pe - 1 && *(ppe - 1)=='_' && *ppe=='c' && ppe[1]!='0') {
       pe = ppe - 1;
     }
