@@ -1707,7 +1707,10 @@ CImg<T>& scale_CImg3d(const float sx, const float sy, const float sz) {
                                 cimg_instance,error_message.data());
   const unsigned int nbv = cimg::float2uint((*this)[6]);
   T *ptrd = data() + 8;
-  for (unsigned int j = 0; j<nbv; ++j) { *(ptrd++)*=(T)sx; *(ptrd++)*=(T)sy; *(ptrd++)*=(T)sz; }
+  for (unsigned int j = 0; j<nbv; ++j) { // Scale in floating-point, then cast (a '(T)sx' cast would truncate 'sx' for integer types)
+    ptrd[0] = (T)(ptrd[0]*sx); ptrd[1] = (T)(ptrd[1]*sy); ptrd[2] = (T)(ptrd[2]*sz);
+    ptrd+=3;
+  }
   return *this;
 }
 
@@ -1723,7 +1726,10 @@ CImg<T>& shift_CImg3d(const float tx, const float ty, const float tz) {
                                 cimg_instance,error_message.data());
   const unsigned int nbv = cimg::float2uint((*this)[6]);
   T *ptrd = data() + 8;
-  for (unsigned int j = 0; j<nbv; ++j) { *(ptrd++)+=(T)tx; *(ptrd++)+=(T)ty; *(ptrd++)+=(T)tz; }
+  for (unsigned int j = 0; j<nbv; ++j) { // Shift in floating-point, then cast (a '(T)tx' cast would truncate 'tx' for integer types)
+    ptrd[0] = (T)(ptrd[0] + tx); ptrd[1] = (T)(ptrd[1] + ty); ptrd[2] = (T)(ptrd[2] + tz);
+    ptrd+=3;
+  }
   return *this;
 }
 
