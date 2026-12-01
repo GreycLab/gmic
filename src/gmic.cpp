@@ -5122,7 +5122,7 @@ template<typename T>
 gmic& gmic::_run(const CImgList<char>& command_line,
                  CImgList<T> &images, CImgList<char> &image_names,
                  const bool push_new_run) {
-  CImg<unsigned int> variable_sizes(gmic_varslots/2,1,1,1,0);
+  CImg<unsigned int> variable_sizes(gmic_varslots,1,1,1,0);
   unsigned int position = 0;
   setlocale(LC_NUMERIC,"C");
   callstack.assign(1U);
