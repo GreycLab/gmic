@@ -2444,7 +2444,7 @@ double gmic::mp_store(const double *const ptrs, const unsigned int siz,
         gmic &gmic_instance = *(gmic*)gr[0];
         const unsigned int *const variable_sizes = (const unsigned int*)gr[5];
         CImgList<T> g_list;
-        const unsigned int rsiz = w*h*d*s;
+        const cimg_ulong rsiz = (cimg_ulong)w*h*d*s; // 64-bit product, to avoid wrap-around
         if (rsiz<=siz) CImg<T>(ptrs,w,h,d,s).move_to(g_list);
         else CImg<T>(ptrs,siz,1,1,1).resize(w,h,d,s,-1).move_to(g_list);
 
@@ -2958,25 +2958,33 @@ CImg<char> gmic_getenv(const char *const varname) {
   return CImg<char>::string(getenv(varname));
 }
 
+// Get the value of an environment variable, considering an empty value as undefined.
+//--------------------------------------------------------------------------------
+// (an empty variable would otherwise be a valid but meaningless path, e.g. XDG_CONFIG_HOME="").
+static CImg<char> gmic_getenv_nonempty(const char *const varname) {
+  CImg<char> env = gmic_getenv(varname);
+  if (env && !*env) env.assign();
+  return env;
+}
+
 // Get path to .gmic user file.
 //-----------------------------
 const char* gmic::path_user(const char *const custom_path) {
   static CImg<char> path_user;
-  if (path_user) return path_user;
   cimg::mutex(28);
   if (path_user) { cimg::mutex(28,0); return path_user; }
   CImg<char> env;
   if (custom_path && cimg::is_directory(custom_path))
     CImg<char>::string(custom_path).move_to(env);
-  if (!env) gmic_getenv("GMIC_PATH").move_to(env);
+  if (!env) gmic_getenv_nonempty("GMIC_PATH").move_to(env);
 #if cimg_OS!=2
-  if (!env) gmic_getenv("HOME").move_to(env);
+  if (!env) gmic_getenv_nonempty("HOME").move_to(env);
 #else
-  if (!env) gmic_getenv("USERPROFILE").move_to(env);
+  if (!env) gmic_getenv_nonempty("USERPROFILE").move_to(env);
 #endif
-  if (!env) gmic_getenv("TMP").move_to(env);
-  if (!env) gmic_getenv("TEMP").move_to(env);
-  if (!env) gmic_getenv("TMPDIR").move_to(env);
+  if (!env) gmic_getenv_nonempty("TMP").move_to(env);
+  if (!env) gmic_getenv_nonempty("TEMP").move_to(env);
+  if (!env) gmic_getenv_nonempty("TMPDIR").move_to(env);
   if (!env) CImg<char>::string("").move_to(env);
   path_user.assign(env.width() + 16);
 #if cimg_OS!=2
@@ -2995,7 +3003,6 @@ const char* gmic::path_user(const char *const custom_path) {
 const char* gmic::path_rc(const char *const custom_path) {
   static CImg<char> path_rc;
   CImg<char> path_tmp;
-  if (path_rc) return path_rc;
   cimg::mutex(28);
   if (path_rc) { cimg::mutex(28,0); return path_rc; }
   bool add_gmic_subfolder = true;
@@ -3004,11 +3011,11 @@ const char* gmic::path_rc(const char *const custom_path) {
     CImg<char>::string(custom_path).move_to(env);
     add_gmic_subfolder = false;
   }
-  if (!env) { gmic_getenv("GMIC_PATH").move_to(env); if (env) add_gmic_subfolder = false; }
-  if (!env) gmic_getenv("XDG_CONFIG_HOME").move_to(env);
+  if (!env) { gmic_getenv_nonempty("GMIC_PATH").move_to(env); if (env) add_gmic_subfolder = false; }
+  if (!env) gmic_getenv_nonempty("XDG_CONFIG_HOME").move_to(env);
 #if cimg_OS!=2
   if (!env) {
-    gmic_getenv("HOME").move_to(env);
+    gmic_getenv_nonempty("HOME").move_to(env);
     if (env) {
       path_tmp.assign(env.width() + 16);
       cimg_snprintf(path_tmp,path_tmp._width,"%s/.config",env.data());
@@ -3016,11 +3023,11 @@ const char* gmic::path_rc(const char *const custom_path) {
     }
   }
 #else
-  if (!env) gmic_getenv("APPDATA").move_to(env);
+  if (!env) gmic_getenv_nonempty("APPDATA").move_to(env);
 #endif
-  if (!env) gmic_getenv("TMP").move_to(env);
-  if (!env) gmic_getenv("TEMP").move_to(env);
-  if (!env) gmic_getenv("TMPDIR").move_to(env);
+  if (!env) gmic_getenv_nonempty("TMP").move_to(env);
+  if (!env) gmic_getenv_nonempty("TEMP").move_to(env);
+  if (!env) gmic_getenv_nonempty("TMPDIR").move_to(env);
   if (!env) CImg<char>::string("").move_to(env);
   path_rc.assign(env.width() + 16);
 
