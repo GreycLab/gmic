@@ -4844,6 +4844,11 @@ CImg<char> gmic::substitute_item(const char *const source,
                   error(true,0,0,
                         "Item substitution '{%s}': %s",
                         cimg::strellipsize(inbraces,64,false),e_ptr?e_ptr + 2:e.what());
+                } catch (...) { // Other exceptions (e.g. memory allocation failure): restore state and rethrow
+                  is_debug = o_is_debug;
+                  verbosity = o_verbosity;
+                  o_status.move_to(status);
+                  throw;
                 }
                 is_debug = o_is_debug;
                 verbosity = o_verbosity;
