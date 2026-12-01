@@ -2450,23 +2450,20 @@ double gmic::mp_store(const double *const ptrs, const unsigned int siz,
   cimg::mutex(24);
   try {
     const CImg<void*> gr = current_run("Function 'store()'",p_list);
-    cimg_pragma_openmp(critical(mp_store))
-      {
-        gmic &gmic_instance = *(gmic*)gr[0];
-        const unsigned int *const variable_sizes = (const unsigned int*)gr[5];
-        CImgList<T> g_list;
-        const cimg_ulong rsiz = (cimg_ulong)w*h*d*s; // 64-bit product, to avoid wrap-around
-        if (rsiz<=siz) CImg<T>(ptrs,w,h,d,s).move_to(g_list);
-        else CImg<T>(ptrs,siz,1,1,1).resize(w,h,d,s,-1).move_to(g_list);
+    gmic &gmic_instance = *(gmic*)gr[0];
+    const unsigned int *const variable_sizes = (const unsigned int*)gr[5];
+    CImgList<T> g_list;
+    const cimg_ulong rsiz = (cimg_ulong)w*h*d*s; // 64-bit product, to avoid wrap-around
+    if (rsiz<=siz) CImg<T>(ptrs,w,h,d,s).move_to(g_list);
+    else CImg<T>(ptrs,siz,1,1,1).resize(w,h,d,s,-1).move_to(g_list);
 
-        CImg<char> name = CImg<char>::string(varname);
-        name.resize(name.width() + 4,1,1,1,0,0,1);
-        name[0] = 'G'; name[1] = 'M'; name[2] = 'Z'; name[3] = 0;
-        name.unroll('y').move_to(g_list);
-        g_list.get_serialize(is_compressed,(unsigned int)(9 + std::strlen(varname))).move_to(name);
-        cimg_snprintf(name,name._height,"%c*store/%s",gmic_store,varname);
-        gmic_instance.set_variable(varname,name,variable_sizes);
-      }
+    CImg<char> name = CImg<char>::string(varname);
+    name.resize(name.width() + 4,1,1,1,0,0,1);
+    name[0] = 'G'; name[1] = 'M'; name[2] = 'Z'; name[3] = 0;
+    name.unroll('y').move_to(g_list);
+    g_list.get_serialize(is_compressed,(unsigned int)(9 + std::strlen(varname))).move_to(name);
+    cimg_snprintf(name,name._height,"%c*store/%s",gmic_store,varname);
+    gmic_instance.set_variable(varname,name,variable_sizes);
   } catch (...) { cimg::mutex(24,0); throw; }
   cimg::mutex(24,0);
   return cimg::type<double>::nan();
