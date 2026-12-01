@@ -2073,31 +2073,29 @@ static unsigned int strescape(const char *const str, char *const res) {
 }
 
 // Return Levenshtein distance between two strings.
-// (adapted from http://rosettacode.org/wiki/Levenshtein_distance#C)
-static int _levenshtein(const char *const s, const char *const t,
-                        CImg<int>& d, const int i, const int j) {
-  const int ls = d.width() - 1, lt = d.height() - 1;
-  if (d(i,j)>=0) return d(i,j);
-  int x;
-  if (i==ls) x = lt - j;
-  else if (j==lt) x = ls - i;
-  else if (s[i]==t[j]) x = _levenshtein(s,t,d,i + 1,j + 1);
-  else {
-    x = _levenshtein(s,t,d,i + 1,j + 1);
-    int y;
-    if ((y=_levenshtein(s,t,d,i,j + 1))<x) x = y;
-    if ((y=_levenshtein(s,t,d,i + 1,j))<x) x = y;
-    ++x;
-  }
-  return d(i,j) = x;
-}
-
+// (iterative version, using a single row of 'min(strlen(s),strlen(t)) + 1' integers:
+//  no recursion, so no stack overflow on long strings, and O(min(n,m)) memory instead of O(n*m)).
 static int levenshtein(const char *const s, const char *const t) {
-  const char *const ns = s?s:"", *const nt = t?t:"";
-  const int ls = (int)std::strlen(ns), lt = (int)std::strlen(nt);
+  const char *ns = s?s:"", *nt = t?t:"";
+  int ls = (int)std::strlen(ns), lt = (int)std::strlen(nt);
   if (!ls) return lt; else if (!lt) return ls;
-  CImg<int> d(1 + ls,1 + lt,1,1,-1);
-  return _levenshtein(ns,nt,d,0,0);
+  if (lt>ls) { const char *const tmp = ns; ns = nt; nt = tmp; const int itmp = ls; ls = lt; lt = itmp; }
+  CImg<int> row(1 + lt);
+  for (int j = 0; j<=lt; ++j) row[j] = j;
+  for (int i = 1; i<=ls; ++i) {
+    int diag = row[0];
+    row[0] = i;
+    const char c = ns[i - 1];
+    for (int j = 1; j<=lt; ++j) {
+      const int up = row[j];
+      int x = diag + (c!=nt[j - 1]);
+      if (row[j - 1] + 1<x) x = row[j - 1] + 1;
+      if (up + 1<x) x = up + 1;
+      row[j] = x;
+      diag = up;
+    }
+  }
+  return row[lt];
 }
 
 // Replace special characters in a string.
