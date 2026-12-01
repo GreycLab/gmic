@@ -28732,7 +28732,7 @@ _apply_parallel_channels :
   repeat $N { a[$>-{$>+${s$>}-1}] c }
 
 #@cli apo : eq. to 'apply_parallel_overlap'.
-apo : check "${2=0}>=0 && isint(${3=0},0)"
+apo : check "${2=0}>=0 && isin(${3=0},0,1,2,4,8,16)"
   _gmic_s="$?" v + _apply_parallel_overlap "$1",${2--1}
 
 #@cli apply_parallel_overlap : "command",overlap[%],nb_threads={ 0:Auto | 1 | 2 | 4 | 8 | 16 }
@@ -28742,7 +28742,7 @@ apo : check "${2=0}>=0 && isint(${3=0},0)"
 #@cli : 'nb_threads' must be a power of 2.
 #@cli : Default values: 'overlap=0','nb_threads=0'.
 #@cli : $ image.jpg +apply_parallel_overlap "smooth 500,0,1",1
-apply_parallel_overlap : check "${2=0}>=0 && isint(${3=0},0)"
+apply_parallel_overlap : check "${2=0}>=0 && isin(${3=0},0,1,2,4,8,16)"
   _gmic_s="$?" v + _$0 "$1",${2--1}
 
 _apply_parallel_overlap : check "${2=0}>=0 && isint(${3=0},0)"
@@ -28759,40 +28759,46 @@ _apply_parallel_overlap1 :
   if narg($__apo_exception) error[0--12] $__apo_exception fi
 
 _apply_parallel_overlap2 :
-  if w>=h
-    ovx:=round(ispercentage($2)?w*$2:$2) w2:=int(w/2)
-    +z[0] {$w2-$ovx},100% z[0] 0,{$w2+$ovx-1}
-    parallel "l[0] { $1 _check1 }","l[1] { $1 _check1 }"
-    if narg($__apo_exception) error[0--12] $__apo_exception fi
-    z[0] 0,{0,w-1-$ovx} z[1] $ovx,100% a x
-  else
-    ovy:=round(ispercentage($2)?h*$2:$2) h2:=int(h/2)
-    +rows[0] {$h2-$ovy},100% rows[0] 0,{$h2+$ovy-1}
-    parallel "l[0] { $1 _check1 }","l[1] { $1 _check1 }"
-    if narg($__apo_exception) error[0--12] $__apo_exception fi
-    rows[0] 0,{0,h-1-$ovy} rows[1] $ovy,100% a y
-  fi
+  foreach {
+    if max(w,h)<=16
+      l { $1 _check1 }
+    elif w>=h
+      w2:=int(w/2) ovx:=min($w2,round(ispercentage($2)?w*$2:$2))
+      +z[0] {$w2-$ovx},100% z[0] 0,{$w2+$ovx-1}
+      parallel "l[0] { $1 _check1 }","l[1] { $1 _check1 }"
+      if narg($__apo_exception) error[0--12] $__apo_exception fi
+      z[0] 0,{0,w-1-$ovx} z[1] $ovx,100% a x
+    else
+      h2:=int(h/2) ovy:=min($h2,round(ispercentage($2)?h*$2:$2))
+      +rows[0] {$h2-$ovy},100% rows[0] 0,{$h2+$ovy-1}
+      parallel "l[0] { $1 _check1 }","l[1] { $1 _check1 }"
+      if narg($__apo_exception) error[0--12] $__apo_exception fi
+      rows[0] 0,{0,h-1-$ovy} rows[1] $ovy,100% a y
+    fi
+  }
 
 _apply_parallel_overlap4 :
-  if max(w,h)/min(w,h)>=3
-    _apply_parallel_overlap2 "_apply_parallel_overlap2 \"$1\",$2",$2
-  else
-    ovx:=round(ispercentage($2)?w*$2:$2) w2:=int(w/2)
-    ovy:=round(ispercentage($2)?h*$2:$2) h2:=int(h/2)
-    +z[0] {$w2-$ovx},0,100%,{$h2+$ovy-1} +z[0] 0,{$h2-$ovy},{$w2+$ovx-1},100%
-    +z[0] {$w2-$ovx},{$h2-$ovy},100%,100% z[0] 0,0,{$w2+$ovx-1},{$h2+$ovy-1}
-    parallel "l[0] { $1 _check1 }","l[1] { $1 _check1 }","l[2] { $1 _check1 }","l[3] { $1 _check1 }"
-    if narg($__apo_exception) error[0--12] $__apo_exception fi
-    z[0] 0,0,{0,w-1-$ovx},{0,h-1-$ovy} z[1] $ovx,0,100%,{1,h-1-$ovy}
-    z[2] 0,$ovy,{2,w-1-$ovx},100% z[3] $ovx,$ovy,100%,100%
-    a[0,1] x a[1,2] x a y
-  fi
+  foreach {
+    if max(w,h)<16
+      l { $1 _check1 }
+    else
+      w2,h2:=int([w,h]/2)
+      ovx,ovy:=min($w2,round(ispercentage($2)?w*$2:$2)),min($h2,round(ispercentage($2)?h*$2:$2))
+      +z[0] {$w2-$ovx},0,100%,{$h2+$ovy-1} +z[0] 0,{$h2-$ovy},{$w2+$ovx-1},100%
+      +z[0] {$w2-$ovx},{$h2-$ovy},100%,100% z[0] 0,0,{$w2+$ovx-1},{$h2+$ovy-1}
+      parallel "l[0] { $1 _check1 }","l[1] { $1 _check1 }","l[2] { $1 _check1 }","l[3] { $1 _check1 }"
+      if narg($__apo_exception) error[0--12] $__apo_exception fi
+      z[0] 0,0,{0,w-1-$ovx},{0,h-1-$ovy} z[1] $ovx,0,100%,{1,h-1-$ovy}
+      z[2] 0,$ovy,{2,w-1-$ovx},100% z[3] $ovx,$ovy,100%,100%
+      a[0,1] x a[1,2] x a y
+    fi
+  }
 
 _apply_parallel_overlap8 :
-  _apply_parallel_overlap2 "_apply_parallel_overlap4 \"$1\",$2",$2
+  _apply_parallel_overlap4 "_apply_parallel_overlap2 \"$1\",$2",$2
 
 _apply_parallel_overlap16 :
-  _apply_parallel_overlap2 "_apply_parallel_overlap8 \"$1\",$2",$2
+  _apply_parallel_overlap4 "_apply_parallel_overlap4 \"$1\",$2",$2
 
 #@cli at : eq. to 'apply_tiles'.
 at : check "${2=10%}>0 && ${3=10%}>0 && ${4=10%}>0 && ${5=0}>=0 && ${6=0}>=0 && ${7=0}>=0 && isint(${8=1},0,3)"
