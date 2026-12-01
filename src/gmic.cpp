@@ -2341,7 +2341,7 @@ double gmic::mp_set(const double *const ptrs, const unsigned int siz, const char
       cimg_for_inX(s_value,0,s_value.width() - 2,i) s_value[i] = (char)ptrs[i];
       s_value.back() = 0;
     } else { // Value is a scalar
-      s_value.assign(24);
+      s_value.assign(32); // '%.17g' can need up to 24 chars + '\0' (e.g. '-1.2345678901234567e-308')
       cimg_snprintf(s_value,s_value.width(),"%.17g",*ptrs);
     }
     if (*str=='{') CImg<char>::string(s_value).move_to(gmic_instance.status);
