@@ -15013,6 +15013,61 @@ replace :
   e[^-1] "Replace pixel values $1 with $2 in image$?."
   f "i==$1?($2):i"
 
+#@cli replace_argseq : min_len>=1
+#@cli : Replace char sequence '$a,$(a+1),...,$b' by '${a-b}' in selected images.
+#@cli : A number followed by '%' or '~' is never integrated in a sequence.
+#@cli : Default value: 'min_len=3'.
+replace_argseq : check "isint(${1=3},1)"
+  foreach {
+    y
+    out:="
+      is_digit(c) = inrange(c,_'0',_'9');
+      num_end(start) = (idx = start; while (is_digit(i[idx]),++idx); idx);
+      read_num(start,stop) = (
+        val = 0;
+        for (idx = start, idx<stop, ++idx, val = 10*val + i[idx] - _'0');
+        val
+      );
+      write_num(opos,n) = (
+        ndig = 1;
+        tmp = n; while (tmp>=10, tmp = floor(tmp/10); ++ndig);
+        for (idx = ndig - 1, idx>=0, --idx, i[opos + idx] = _'0' + n%10; n = floor(n/10));
+        opos + ndig
+      );
+      const minlen = max(3,$1);
+      const nbchars = h;
+      rpos = wpos = 0;
+      while (rpos<nbchars,
+        seq_end = rpos + 1;
+        lo = hi = len = 0;
+        if (i[rpos]==_'$' && is_digit(i[rpos + 1]),
+          num_stop = num_end(rpos + 1);
+          lo = hi = read_num(rpos + 1,num_stop);
+          len = 1;
+          seq_end = num_stop;
+          extend = 1;
+          while (extend,
+            extend = (i[seq_end]==_',' && i[seq_end + 1]==_'$' && is_digit(i[seq_end + 2]));
+            if (extend,
+              num_stop = num_end(seq_end + 2);
+              if (read_num(seq_end + 2,num_stop)==hi + 1 && !isin(i[num_stop],_'%',_'~'),
+                ++hi; ++len; seq_end = num_stop,
+                extend = 0
+              )
+            )
+          )
+        );
+        if (len>=minlen,
+          i[wpos++] = _'$'; i[wpos++] = _'{';
+          wpos = write_num(wpos,lo); i[wpos++] = _'-'; wpos = write_num(wpos,hi); i[wpos++] = _'}',
+          for (idx = rpos, idx<seq_end, ++idx, i[wpos++] = i[idx])
+        );
+        rpos = seq_end
+      );
+      wpos"
+    rows 0,{$out-1}
+  }
+
 #@cli replace_inf : _expression
 #@cli : Replace all infinite values in selected images by specified expression.
 #@cli : $ (0;1;2) log +replace_inf 2
