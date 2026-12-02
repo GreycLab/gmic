@@ -10555,7 +10555,8 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               pthread_attr_t thread_attr;
               if (!pthread_attr_init(&thread_attr) && !pthread_attr_setstacksize(&thread_attr,stacksize))
                 // Reserve enough stack size for the new thread.
-                is_created = !pthread_create(&_gmic_threads[l].thread_id,&thread_attr,gmic_parallel<T>,(void*)&_gmic_threads[l]);
+                is_created = !pthread_create(&_gmic_threads[l].thread_id,&thread_attr,gmic_parallel<T>,
+                                             (void*)&_gmic_threads[l]);
               else
 #endif // #if defined(__MACOSX__) || defined(__APPLE__)
                 is_created = !pthread_create(&_gmic_threads[l].thread_id,0,gmic_parallel<T>,(void*)&_gmic_threads[l]);
@@ -13974,8 +13975,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             sep0 = '=';
           is_cond = sep0=='+' || sep0=='-' || sep0=='*' || sep0=='/' || sep0=='%' || sep0=='&' || sep0=='|' ||
             sep0=='^' || sep0==':' || sep0=='<' || sep0=='>'; // Right-hand side must be evaluated as a math expression?
-          const char *const s_operation = sep0=='='?"":sep0==':'?":":sep0=='+'?"+":sep0=='-'?"-":sep0=='*'?"*":
-            sep0=='/'?"/":sep0=='%'?"%":sep0=='&'?"&":sep0=='|'?"|":sep0=='^'?"^":sep0=='<'?"<<":">>";
+          const char *const s_operation = sep0=='='?"":sep0==':'?":":sep0==','?"..":sep0=='.'?".":
+            sep0=='+'?"+":sep0=='-'?"-":sep0=='*'?"*":sep0=='/'?"/":sep0=='%'?"%":sep0=='&'?"&":
+            sep0=='|'?"|":sep0=='^'?"^":sep0=='<'?"<<":">>";
 
           sep = s_end_left>item?*(s_end_left - 1):0;
           if ((sep>='a' && sep<='z') || (sep>='A' && sep<='Z') || (sep>='0' && sep<='9') || sep=='_') {
@@ -14109,16 +14111,18 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                           "Operator '%s=' on variable%s '%s': Invalid right-hand side; %s",
                           s_operation,varnames.width()==1?"":"s",name.data(),e_ptr?e_ptr + 2:e.what());
                   }
-                  if (varnames.width()>1 && varvalues_d.height()!=1 && varvalues_d.height()!=varnames.width()) {
+                  if ((varnames.width()>1 || sep0!=':') &&
+                      varvalues_d.height()!=1 && varvalues_d.height()!=varnames.width()) {
                     name.assign(item,(unsigned int)(s_end_left - item + 1)).back() = 0;
                     cimg::strellipsize(name,80,true);
                     cimg::strellipsize(s_equal + 1,gmic_use_argx,80,true);
                     error(true,0,0,
                           "Operator '%s=' on variable%s '%s': "
-                          "Right-hand side '%s' defines %s%d values for %s%d variables.",
+                          "Right-hand side '%s' defines %s%d values for %s%d variable%s.",
                           s_operation,varnames.size()!=1?"s":"",name.data(),argx,
                           varvalues_d.height()<varnames.width()?"only ":"",varvalues_d.height(),
-                          varvalues_d.height()>varnames.width()?"only ":"",varnames.width());
+                          varvalues_d.height()>varnames.width()?"only ":"",varnames.width(),
+                          varnames.size()!=1?"s":"");
                   }
                 }
                 if (sep0==':' && varnames.width()==1) {
