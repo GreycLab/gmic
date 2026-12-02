@@ -8456,7 +8456,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                     nvalue = vmin + (vmax - vmin)*value/100;
                   }
                   CImgList<unsigned int> prims;
-                  const CImg<float> points = img.get_shared_channel(k).get_isoline3d(prims,(float)nvalue);
+                  const CImg<float> points = channel.get_isoline3d(prims,(float)nvalue);
                   vertices.append_object3d(primitives,points,prims);
                   g_list_uc.insert(prims.size(),CImg<unsigned char>::vector(g_img_uc(0,k),
                                                                             g_img_uc(1,k),
