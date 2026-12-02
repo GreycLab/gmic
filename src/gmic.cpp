@@ -12209,6 +12209,14 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               error(true,0,0,
                     "Command 'store': Specified arguments '%s' do not match numbers of selected images.",
                     gmic_argument_text() + (*argument=='0' || *argument=='1'?2:0));
+            if (next) for (const char *ptr = next; ptr; ptr = std::strchr(ptr,',')) {
+                ++ptr;
+                if (!*ptr || *ptr==',')
+                  error(true,0,0,
+                        "Command 'store': Empty variable name specified in arguments '%s'.",
+                        gmic_argument_text() + (*argument=='0' || *argument=='1'?2:0));
+                if (*ptr>='0' && *ptr<='9') arg_error(builtin_command);
+              }
 
             g_list.assign(selection.height());
             g_list_c.assign(g_list.size());
@@ -12234,10 +12242,6 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               cimg_snprintf(name,l_header,"%c*store/%s",gmic_store,_formula.data());
               set_variable(formula,name,variable_sizes);
             } else for (unsigned int n = 0; n<pattern; ++n) { // Assignment to multiple variables
-              if (!*current)
-                error(true,0,0,
-                      "Command 'store': Empty variable name specified in arguments '%s'.",
-                      gmic_argument_text() + (*argument=='0' || *argument=='1'?2:0));
               saved = next?*next:0;
               if (next) *next = 0;
 
@@ -14309,7 +14313,6 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
       } else if (*arg_input==gmic_store &&
                  cimg_sscanf(arg_input.data() + 1,"*store/%255[a-zA-Z0-9_]%c",&(*gmic_use_argx = 0),&end)==1 &&
                  (*argx<'0' || *argx>'9')) {
-        if (last_x) *last_x = 'x'; // Restore full input argument
 
         // Image-encoded variable.
         print(0,
