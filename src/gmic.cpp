@@ -10095,7 +10095,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               g_list[l].assign(images[selection[l]],true);
             if (g_list.size()>1 && cimg_sscanf(options,"%f,%f",&fps,&_nb_loops)>=1 && fps>0) {
               // Save animated .gif file.
-              const unsigned int nb_loops = (unsigned int)cimg::round(_nb_loops);
+              const unsigned int nb_loops = _nb_loops>0?(unsigned int)cimg::round(_nb_loops):0U;
               if (nb_loops)
                 print(0,
                       "Output image%s as animated %s file '%s', with %g fps and %u loops.",
@@ -10726,7 +10726,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 sep1=='x') ||
                (nbc>=3 && cimg_sscanf(argument,"[%255[a-zA-Z0-9_.%+-]],%f,%c0%c%x,%4095[0-9.eEinfa,+-]%c",
                                       gmic_use_indices,&opacity,&(sep0 = 0),&sep1,&pattern,
-                                      &(*gmic_use_color = 0),&end)==6 && sep0=='-' && sep1=='x')) &&
+                                      &(*gmic_use_color = 0),&end)==6 && sep0=='-' && sep1=='x') ||
+               (nbc>=2 && cimg_sscanf(argument,"[%255[a-zA-Z0-9_.%+-]],%f,%4095[0-9.eEinfa,+-]%c",
+                                      gmic_use_indices,&opacity,&(*gmic_use_color = 0),&end)==3)) &&
               (ind=selection2cimg(indices,images.size(),image_names,"polygon")).height()==1) {
             vertices.assign(images[*ind],false);
             const cimg_ulong vsiz = vertices.size();
