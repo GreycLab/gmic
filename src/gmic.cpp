@@ -11961,18 +11961,19 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 }
               } else {
                 g_list.assign(img,true);
+                CImgList<T> ng_list;
                 for (const char *p_axis = argx; *p_axis; ++p_axis) {
-                  const unsigned int N = g_list.size();
                   axis = *p_axis;
-                  for (unsigned int q = 0; q<N; ++q) {
-                    const int inb = sep=='%'?-std::max(1,cimg::uiround(axis=='x'?-nb*img.width()/100:
-                                                                       axis=='y'?-nb*img.height()/100:
-                                                                       axis=='z'?-nb*img.depth()/100:
-                                                                       -nb*img.spectrum()/100)):(int)nb;
-                    g_list[0].get_split(*p_axis,inb,max_parts).move_to(g_list,~0U);
-                    g_list.remove(0);
-                  }
+                  const int inb = sep=='%'?-std::max(1,cimg::uiround(axis=='x'?-nb*img.width()/100:
+                                                                     axis=='y'?-nb*img.height()/100:
+                                                                     axis=='z'?-nb*img.depth()/100:
+                                                                     -nb*img.spectrum()/100)):(int)nb;
+                  ng_list.assign();
+                  cimglist_for(g_list,q)
+                    g_list[q].get_split(axis,inb,max_parts).move_to(ng_list,~0U);
+                  g_list.swap(ng_list);
                 }
+                ng_list.assign();
                 if (is_get) {
                   if (g_list) {
                     pattern = image_names.size();
@@ -12045,13 +12046,14 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 } else {
                   if (*argx) { // Along axes
                     g_list.assign(img,true);
+                    CImgList<T> ng_list;
                     for (const char *p_axis = argx; *p_axis; ++p_axis) {
-                      const unsigned int N = g_list.size();
-                      for (unsigned int q = 0; q<N; ++q) {
-                        g_list[0].get_split(values,*p_axis,pm=='+').move_to(g_list,~0U);
-                        g_list.remove(0);
-                      }
+                      ng_list.assign();
+                      cimglist_for(g_list,q)
+                        g_list[q].get_split(values,*p_axis,pm=='+').move_to(ng_list,~0U);
+                      g_list.swap(ng_list);
                     }
+                    ng_list.assign();
                   } else { // Without axes
                     g_list.assign();
                     img.get_split(values,0,pm=='+').move_to(g_list);
