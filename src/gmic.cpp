@@ -10832,7 +10832,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                     cimg::strellipsize(name,64,false),e_ptr?e_ptr + 2:e.what());
             }
           }
-          if (value<0) value = -1; else if (value>100) value = 100;
+          if (!(value>=0)) value = -1; else if (value>100) value = 100; // Manage NaN
           if (value>=0)
             print(0,"Set progress index to %g%%.",
                   value);
