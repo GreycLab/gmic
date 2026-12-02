@@ -7498,6 +7498,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   "Command '%s': Not associated with an 'if' command within the same scope.",
                   builtin_command);
           check_elif = false;
+          if (id_builtin_command==id_elif && position<command_line.size()) ++position;
           if (is_very_verbose) print(0,"Enter 'else' block.");
           for (int nb_levels = 1; nb_levels && position<command_line.size(); ++position) {
             it = command_line[position];
@@ -9963,12 +9964,21 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           } else if (!std::strcmp(uext,"tiff") || !std::strcmp(uext,"tif")) {
 
             // TIFF file.
-            const char *
-              stype = (cimg_sscanf(options,"%255[a-z123468]%c",&(*gmic_use_argx = 0),&(end = 0))==1 ||
-                       (cimg_sscanf(options,"%255[a-z123468]%c",&(*argx = 0),&end)==2 && end==','))?
-              argx:"auto";
+            const int n_stype = cimg_sscanf(options,"%255[a-z123468]%c",&(*gmic_use_argx = 0),&(end = 0));
+            const bool is_valid_stype =
+              (n_stype==1 || (n_stype==2 && end==',')) &&
+              (!std::strcmp(argx,"auto") ||
+               !std::strcmp(argx,"uint8") || !std::strcmp(argx,"int8") ||
+               !std::strcmp(argx,"uint16") || !std::strcmp(argx,"int16") ||
+               !std::strcmp(argx,"uint32") || !std::strcmp(argx,"int32") ||
+               !std::strcmp(argx,"uint64") || !std::strcmp(argx,"int64") ||
+#if cimg_is_float16==1
+               !std::strcmp(argx,"float16") ||
+#endif
+               !std::strcmp(argx,"float32") || !std::strcmp(argx,"float64"));
+            const char *stype = is_valid_stype?argx:"auto";
             const unsigned int l_stype = (unsigned int)std::strlen(stype);
-            const char *const _options = options.data() + (stype!=argx?0:l_stype + (end==','?1:0));
+            const char *const _options = options.data() + (!is_valid_stype?0:l_stype + (end==','?1:0));
             float _is_multipage = 0;
             *argy = 0; opacity = 1;
             if (cimg_sscanf(_options,"%255[a-zA-Z0-9_],%f,%f",gmic_use_argy,&_is_multipage,&opacity)<1)
@@ -10678,8 +10688,6 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                                     gmic_use_indices,&sep,&end)==2 && sep==']') ||
                (nbc==1 && cimg_sscanf(argument,"[%255[a-zA-Z0-9_.%+-]],%f%c",
                                       gmic_use_indices,&opacity,&end)==2) ||
-               (nbc>=2 && cimg_sscanf(argument,"[%255[a-zA-Z0-9_.%+-]],%f,%4095[0-9.eEinfa,+-]%c",
-                                      gmic_use_indices,&opacity,gmic_use_color,&end)==3) ||
                (nbc==2 && cimg_sscanf(argument,"[%255[a-zA-Z0-9_.%+-]],%f,0%c%x%c",
                                       gmic_use_indices,&opacity,&sep1,&pattern,&end)==4 && sep1=='x') ||
                (nbc>=3 && cimg_sscanf(argument,"[%255[a-zA-Z0-9_.%+-]],%f,0%c%x,%4095[0-9.eEinfa,+-]%c",
@@ -13463,6 +13471,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             } else if (is_very_verbose) print(0,"Enter 'elif' block -> condition '%s' %s.",
                                               gmic_argument_text_printed(),
                                               is_cond?"holds":"does not hold");
+            if (position<command_line.size()) ++position;
             if (!is_cond) {
               for (int nb_levels = 1; nb_levels && position<command_line.size(); ++position) {
                 it = command_line[position];
@@ -13480,7 +13489,6 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               }
               continue;
             }
-            ++position;
             continue;
           }
 
