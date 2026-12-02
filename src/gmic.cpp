@@ -9834,6 +9834,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           CImg<char> uext = CImg<char>::string(ext);
           cimg::lowercase(uext);
 
+          try {
           if (!std::strcmp(uext,"off")) {
 
             // OFF file (geomview).
@@ -10435,6 +10436,16 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                       _filename.data(),ext,options.data());
               if (g_list.size()==1) g_list[0].save(filename); else g_list.save(filename);
             }
+          }
+          } catch (...) {
+            if (*cext) {
+              std::remove(filename_tmp);
+              for (unsigned int i = 0; i!=~0U; ++i) {
+                cimg::number_filename(filename_tmp,i,6,gmic_use_formula);
+                if (std::remove(formula)) break;
+              }
+            }
+            throw;
           }
 
           if (*cext) { // When output forced to 'ext': copy final file to specified location
@@ -13047,13 +13058,12 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
         }
 
         // 'window'.
-        sep = '0';
         if (id_builtin_command>=id_window && id_builtin_command<=id_window9 && no_get) {
           wind = (unsigned int)std::max(0,id_builtin_command - id_window0);
           gmic_substitute_args(false);
           nbc = count_commas(argument);
           int norm = -1, fullscreen = -1;
-          double dimw = -1, dimh = -1, posx = cimg::type<float>::inf(), posy = cimg::type<float>::inf();
+          double dimw = -1, dimh = -1, posx = cimg::type<double>::inf(), posy = cimg::type<double>::inf();
           sep0 = sep1 = sepx = sepy = *argx = *argy = *argz = *argc = *title = 0;
           if (((!nbc && cimg_sscanf(argument,"%255[0-9.eE%+-]%c",
                                     gmic_use_argx,&end)==1) ||
@@ -13088,7 +13098,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           else {
             dimw = dimh = -1;
             norm = fullscreen = -1;
-            posx = posy = cimg::type<float>::inf();
+            posx = posy = cimg::type<double>::inf();
             sep0 = sep1 = 0;
           }
           if (dimw==0 || dimh==0) dimw = dimh = 0;
@@ -13118,7 +13128,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             dimw = dimw<0?-1:cimg::round(sep0=='%'?optw*dimw/100:dimw);
             dimh = dimh<0?-1:cimg::round(sep1=='%'?opth*dimh/100:dimh);
 
-            const bool is_move = !cimg::type<double>::is_inf(posx) && !cimg::type<double>::is_inf(posy);
+            const bool is_move = cimg::type<double>::is_finite(posx) && cimg::type<double>::is_finite(posy);
             CImgDisplay &disp = gmic_display_window(wind);
 
             if (!dimw || !dimh) { // Close
