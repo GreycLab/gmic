@@ -10119,8 +10119,8 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
 
             // JPEG and WebP files.
             float quality = 100;
-            if (cimg_sscanf(options,"%f%c",&quality,&end)!=1) quality = 100;
-            if (quality<0) quality = 0; else if (quality>100) quality = 100;
+            if (cimg_sscanf(options,"%f%c",&quality,&end)!=1 || !(quality<=100)) quality = 100;
+            else if (quality<0) quality = 0;
             g_list.assign(selection.height());
             cimg_forY(selection,l) if (!gmic_check_shared_image(images[selection(l)]))
               CImg<unsigned int>::vector(selection(l)).move_to(empty_indices);
@@ -13705,7 +13705,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                     CImg<char>::string(substr).move_to(g_list_c[iind]);
                     if (iind>(int)nb_arguments) nb_arguments = (unsigned int)iind;
                   }
-                  nsource+=cimg_snprintf(substr,substr.width(),"${%d=$#}",iind);
+                  nsource+=l_inbraces + 3;
                   g_list_c[iind].append_string_to(substituted_command,ptr_sub);
                   has_arguments = true;
 
@@ -13716,9 +13716,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   nsource+=l_inbraces + 3;
                   if (iind>=g_list_c.width()) g_list_c.insert(iind + 1 - g_list_c.size());
                   if (!g_list_c[iind]) {
-                    CImg<char>::string(inbraces.data() +
-                                       cimg_snprintf(substr,substr.width(),"%d=",iind)).
-                      move_to(g_list_c[iind]);
+                    CImg<char>::string(std::strchr(inbraces.data(),'=') + 1).move_to(g_list_c[iind]);
                     if (iind>(int)nb_arguments) nb_arguments = (unsigned int)iind;
                   }
                   g_list_c[iind].append_string_to(substituted_command,ptr_sub);
@@ -14779,7 +14777,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               dy = cimg::round(dy);
               dz = cimg::round(dz);
               dc = cimg::round(dc);
-              if (dx<0 || dy<=0 || dz<=0 || dc<=0)
+              if (!(dx>=0 && dy>0 && dz>0 && dc>0)) // Manage NaN
                 error(true,0,0,
                       "Command 'input': Raw file '%s', invalid specified "
                       "dimensions %gx%gx%gx%g.",
@@ -14863,7 +14861,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                       ich/100,(ich/10)%10,ich%10,
                       filename0,
                       _gmic_selection.data());
-                g_list.load_yuv(filename,(unsigned int)dx,(unsigned int)dy,(unsigned int)ch);
+                g_list.load_yuv(filename,(unsigned int)dx,(unsigned int)dy,ch);
               }
               if (g_list) {
                 _filename0.move_to(g_list_c);
@@ -14942,7 +14940,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           } else if (!std::strcmp(uext,"pdf")) {
             double resolution = 400;
             if (!*options || sscanf_lfc(options,&resolution,&end)==1) {
-              const unsigned int _resolution = (int)cimg::round(std::max(resolution,20.0));
+              const unsigned int _resolution = (unsigned int)cimg::round(std::max(20.,resolution));
               print(0,"Input file '%s' at position%s, with resolution %u",
                     filename0,_gmic_selection.data(),_resolution);
               _filename0.move_to(g_list_c);
