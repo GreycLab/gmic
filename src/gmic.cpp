@@ -13764,7 +13764,6 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                             CImg<char>::append_string_to(',',substituted_command,ptr_sub);
                           }
                           *(--ptr_sub) = 0; // Remove last delimiter
-                          has_arguments = true;
                         }
                       }
                     }
