@@ -10517,9 +10517,12 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
 
               // Substitute special characters codes appearing outside strings.
               g_list_c[l].resize(1,g_list_c[l].height() + 1,1,1,0);
-              bool is_dquoted = false;
+              bool is_dquoted = false, is_escaped = false;
               for (char *s = g_list_c[l].data(); *s; ++s) {
-                if (*s=='\"') is_dquoted = !is_dquoted;
+                const char c = *s;
+                if (is_escaped) is_escaped = false;
+                else if (c=='\\') is_escaped = true;
+                else if (c=='\"') is_dquoted = !is_dquoted;
                 else if (!is_dquoted) _strreplace_fw(*s);
               }
               gmic_instance.command_line_to_CImgList(g_list_c[l].data()).
