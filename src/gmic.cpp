@@ -2488,7 +2488,7 @@ struct _gmic_parallel {
   HANDLE thread_id;
 #endif // #ifdef gmic_parallel_use_pthread
 #endif // #ifdef gmic_is_parallel
-  _gmic_parallel():gmic_instance(0) { variable_sizes.assign(gmic_varslots); }
+  _gmic_parallel():is_thread_running(false),gmic_instance(0) { variable_sizes.assign(gmic_varslots); }
   ~_gmic_parallel() { delete gmic_instance; }
 };
 
@@ -2517,8 +2517,10 @@ static void *gmic_parallel(void *arg) {
   }
   if (is_failed) // Ask all other threads to stop
     cimg_forY(*st.gmic_threads,l) {
-      gmic_atomic_write
-      (*st.gmic_threads)[l].gmic_instance->is_abort_thread = true;
+      if ((*st.gmic_threads)[l].gmic_instance) {
+        gmic_atomic_write
+          (*st.gmic_threads)[l].gmic_instance->is_abort_thread = true;
+      }
     }
   return 0;
 }
@@ -10516,7 +10518,6 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               _gmic_threads[l].parent_image_names = &parent_image_names;
               _gmic_threads[l].gmic_threads = &_gmic_threads;
               _gmic_threads[l].command_selection = command_selection;
-              _gmic_threads[l].is_thread_running = true;
 
               // Substitute special characters codes appearing outside strings.
               g_list_c[l].resize(1,g_list_c[l].height() + 1,1,1,0);
@@ -10536,21 +10537,32 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             // Run threads.
             cimg_forY(_gmic_threads,l) {
 #ifdef gmic_is_parallel
+              _gmic_threads[l].is_thread_running = true;
 #ifdef gmic_parallel_use_pthread
+              bool is_created = false;
 
 #if defined(__MACOSX__) || defined(__APPLE__) || defined(__clang__)
               const cimg_uint64 stacksize = (cimg_uint64)8*1024*1024;
               pthread_attr_t thread_attr;
               if (!pthread_attr_init(&thread_attr) && !pthread_attr_setstacksize(&thread_attr,stacksize))
                 // Reserve enough stack size for the new thread.
-                pthread_create(&_gmic_threads[l].thread_id,&thread_attr,gmic_parallel<T>,(void*)&_gmic_threads[l]);
+                is_created = !pthread_create(&_gmic_threads[l].thread_id,&thread_attr,gmic_parallel<T>,(void*)&_gmic_threads[l]);
               else
 #endif // #if defined(__MACOSX__) || defined(__APPLE__)
-                pthread_create(&_gmic_threads[l].thread_id,0,gmic_parallel<T>,(void*)&_gmic_threads[l]);
+                is_created = !pthread_create(&_gmic_threads[l].thread_id,0,gmic_parallel<T>,(void*)&_gmic_threads[l]);
+
+              if (!is_created) { // Thread creation failed: run synchronously
+                _gmic_threads[l].is_thread_running = false;
+                gmic_parallel<T>((void*)&_gmic_threads[l]);
+              }
 
 #elif cimg_OS==2 // #ifdef gmic_parallel_use_pthread
               _gmic_threads[l].thread_id = CreateThread(0,(SIZE_T)8*1024*1024,(LPTHREAD_START_ROUTINE)gmic_parallel<T>,
                                                         (void*)&_gmic_threads[l],STACK_SIZE_PARAM_IS_A_RESERVATION,0);
+              if (!_gmic_threads[l].thread_id) { // Thread creation failed: run synchronously
+                _gmic_threads[l].is_thread_running = false;
+                gmic_parallel<T>((void*)&_gmic_threads[l]);
+              }
 #endif // #ifdef gmic_parallel_use_pthread
 #else // #ifdef gmic_is_parallel
               gmic_parallel<T>((void*)&_gmic_threads[l]);
