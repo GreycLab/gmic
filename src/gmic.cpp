@@ -9874,10 +9874,8 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                      !std::strcmp(uext,"nii")) {
 
             // .cpp, .c, .hpp, .h, .pan, .pnk, .pgm, .ppm, .pnm, .hdr or .nii file.
-            const char *
-              stype = (cimg_sscanf(options,"%255[a-z123468]%c",&(*gmic_use_argx = 0),&(end = 0))==1 ||
-                       (cimg_sscanf(options,"%255[a-z123468]%c",&(*argx = 0),&end)==2 && end==','))?
-              argx:"auto";
+            const int n_stype = cimg_sscanf(options,"%255[a-z123468]%c",&(*gmic_use_argx = 0),&(end = 0));
+            const char *stype = (n_stype==1 || (n_stype==2 && end==','))?argx:"auto";
             g_list.assign(selection.height());
             cimg_forY(selection,l) if (!gmic_check_shared_image(images[selection(l)]))
               CImg<unsigned int>::vector(selection(l)).move_to(empty_indices);
@@ -14709,6 +14707,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                      !std::strcmp(uext,"movie") ||
                      !std::strcmp(uext,"ogm") ||
                      !std::strcmp(uext,"ogg") ||
+                     !std::strcmp(uext,"ogv") ||
                      !std::strcmp(uext,"qt") ||
                      !std::strcmp(uext,"rm") ||
                      !std::strcmp(uext,"vob") ||
