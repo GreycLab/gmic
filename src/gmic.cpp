@@ -10447,11 +10447,14 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               for (unsigned int i = 0; i!=~0U; ++i) {
                 cimg::number_filename(filename_tmp,i,6,gmic_use_formula);
                 cimg::number_filename(_filename,i,6,gmic_use_message);
-                try {
-                  CImg<unsigned char>::get_load_raw(formula).save_raw(message);
-                  std::remove(formula);
-                } catch (...) { if (!i) save_failure = true; i = ~0U - 1; }
+                CImg<unsigned char> buf;
+                try { buf.load_raw(formula); }
+                catch (...) { if (!i) save_failure = true; break; }
+                std::remove(formula);
+                try { buf.save_raw(message); }
+                catch (...) { save_failure = true; }
               }
+              std::remove(filename_tmp);
               if (save_failure)
                 error(true,0,0,
                       "Command 'output': Invalid write of file '%s' from temporary file '%s'.",
