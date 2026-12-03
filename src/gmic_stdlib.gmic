@@ -27677,6 +27677,1006 @@ _sierpinski3d :
                  ${13-15},\
                  {$16-1}
 
+#@cli simplify3d: _tolerance>=0,_preserve_boundaries={ 0 | 1 },_preserve_colors={ 0 | 1 },_uv_tolerance>=0
+#@cli : Simplify selected 3D meshes by quadric-error edge collapse (Garland-Heckbert).
+#@cli : 'tolerance' is a percentage of the bounding box diagonal of each mesh, so the simplification does not depend
+#@cli : on the scale of the object. Collapses are performed (cheapest first) while the accumulated quadric error
+#@cli : of the merged vertex stays below this tolerance, i.e. while the new vertex remains close to the planes of all
+#@cli : the original triangles it replaces. This bound is conservative: the actual geometric deviation is usually smaller.
+#@cli : 'preserve_boundaries' keeps the borders of open meshes in place, 'preserve_colors' keeps the frontiers
+#@cli : between triangles of different color/opacity.
+#@cli : Triangles and quadrangles (the latter are split into 2 triangles along their shortest diagonal) having a plain
+#@cli : RGB color or a texture, and a plain opacity, are simplified. Other primitives (points, segments, spheres,
+#@cli : textured primitives with a textured opacity) are kept unchanged, as well as the vertices they use.
+#@cli : Duplicated vertices are merged beforehand.
+#@cli : Textured primitives are simplified without visible loss: texture seams and frontiers between different
+#@cli : textures are always preserved (as 'preserve_boundaries' does for borders), and the (u,v) coordinates are
+#@cli : extrapolated face by face when a vertex moves. An edge collapse is accepted only if the (u,v) coordinates
+#@cli : given by neighbor faces to the merged vertex stay consistent, within 'uv_tolerance' (in pixels of the texture).
+#@cli : Flat textured areas are thus fully simplified, while curved areas with a varying texture mapping are kept.
+#@cli : Textures shared with a primitive that is not simplified (e.g. a textured segment) are left unchanged.
+#@cli : Output (u,v) coordinates are rounded to integers.
+#@cli : Default values: 'tolerance=0.5', 'preserve_boundaries=1', 'preserve_colors=1' and 'uv_tolerance=0.5'.
+#@cli : $ gmic3d simplify3d 0.5
+simplify3d: check "isnum(${1=0.5}) && $1>=0 && isint(${2=1}) && isint(${3=1}) && isnum(${4=0.5}) && $4>=0"
+  e[^-1] "Simplify 3D mesh$? using quadric-error edge collapse, with tolerance $1."
+  foreach {
+    s3d # [0]=header, [1]=sizes, [2]=vertices, [3]=primitives, [4]=colors, [5]=opacities.
+    # [6..9] = output buffers
+    # (up to 2x larger than the inputs for primitives/colors/opacities, as quadrangles become 2 triangles).
+    1,{h#2},1,1,0
+    1,{2*h#3+8},1,1,0
+    1,{2*h#4+8},1,1,0
+    1,{2*h#5+8},1,1,0
+    (0,0,0,0)              # [10] = lengths of the output buffers.
+    size_v1:=i[#1,0]+1
+    size_v3:=3*i[#1,0]+3
+    size_v10:=10*i[#1,0]+10
+    size_vhash:=2*i[#1,0]+1
+    size_p1:=i[#1,1]+1
+    size_t1:=2*i[#1,1]+2
+    size_t2:=4*i[#1,1]+4
+    size_t3:=6*i[#1,1]+6
+    size_t6:=12*i[#1,1]+12
+    size_heap:=12*i[#1,1]+1026
+
+    # The whole algorithm is a single math-parser expression operating on the 6 vectors produced by split3d:
+    #   [#1] = sizes, [#2] = vertices, [#3] = primitives, [#4] = colors, [#5] = opacities,
+    #   [#6..#9] = output vertices / primitives / colors / opacities, [#10] = lengths of the output buffers.
+    # Main data structures (global arrays, since functions cannot receive vectors as arguments):
+    #   coords .......... vertex coordinates, normalized so that the bounding box diagonal is 1.
+    #   tri_* ........... triangles (quadrangles are split in two), with color and opacity copied from their primitive.
+    #                     tri_tex = index of the primitive owning the texture (-1 if plain color),
+    #                     tri_uv = (u,v) of the 3 corners (texture coordinates belong to the triangle corners,
+    #                     not to the vertices, so welding vertices by position is lossless).
+    #   list_* .......... for each vertex, a linked list of the triangles using it.
+    #   quadric ......... for each vertex, its 4x4 symmetric error quadric (10 values).
+    #   heap_* .......... priority queue of candidate edge collapses (lazy deletion with version numbers).
+    #   state ........... scalar state shared by the functions (see the *_SIZE / TOP_* / BEST_* / UV_* indices).
+    #   new_uv .......... (u,v) that each triangle around a collapsing edge gets at the merged vertex.
+    # Steps: 1. parse primitives, 2. normalize and weld duplicated vertices, 3. build adjacency and quadrics,
+    #        4. collapse edges by increasing cost while the cost stays below the tolerance, 5. write the result.
+    eval "
+      const tolerance = $1%;
+      const preserve_boundaries = $2;
+      const preserve_colors = $3;
+      const uv_tolerance = $4;
+      nb_vertices = i[#1,0];
+      nb_prims = i[#1,1];
+
+      coords = vector(#$size_v3);
+      repeat (3*nb_vertices,index,coords[index] = i[#2,index]);
+
+      prim_offset = vector(#$size_p1);
+      prim_type = vector(#$size_p1);
+      prim_first_tri = vector(#$size_p1);
+      prim_is_quad = vector(#$size_p1);
+      prim_cand = vector(#$size_p1);
+      tex_root = vector(#$size_p1);
+      tex_blocked = vector(#$size_p1);
+      tex_holder = vector(#$size_p1);
+      material_offset = vector(#$size_p1);
+      material_length = vector(#$size_p1);
+      opacity_offset = vector(#$size_p1);
+      opacity_length = vector(#$size_p1);
+      prim_pos = material_pos = opacity_pos = nb_tris = 0;
+      shared_tail = 0;
+      has_tex = 0;
+
+      material_len(pos) = (
+        (i[#4,pos]==-128)?((i[#4,pos + 2]==0)?4:4 + i[#4,pos + 1]*i[#4,pos + 2]*i[#4,pos + 3]):3
+      );
+      opacity_len(pos) = (
+        (i[#5,pos]==-128)?((i[#5,pos + 2]==0)?4 : 4 + i[#5,pos + 1]*i[#5,pos + 2]*i[#5,pos + 3]) : 1
+      );
+      nb_vertex_indices(n) = (
+        (n==1)?1 : ((n==2)?2 : ((n==3)?3 : ((n==4)?4 :
+        ((n==5)?2 : ((n==6)?2 : ((n==9)?3 : ((n==12)?4 : 0)))))))
+      );
+      dist2(vertex_a,vertex_b) = (
+        (coords[3*vertex_a] - coords[3*vertex_b]) ^ 2 +
+        (coords[3*vertex_a + 1] - coords[3*vertex_b + 1]) ^ 2 +
+        (coords[3*vertex_a + 2] - coords[3*vertex_b + 2]) ^ 2
+      );
+
+      for (prim = 0, prim<nb_prims, ++prim, (
+        prim_n = i[#3,prim_pos];
+        prim_offset[prim] = prim_pos;
+        prim_type[prim] = prim_n;
+        material_offset[prim] = material_pos;
+        mat_len = material_len(material_pos);
+        material_length[prim] = mat_len;
+        opacity_offset[prim] = opacity_pos;
+        opa_len = opacity_len(opacity_pos);
+        opacity_length[prim] = opa_len;
+        tex_r = -1;
+        if (i[#4,material_pos]==-128, (
+          if (i[#4,material_pos + 2]==0, (
+            ref_prim = i[#4,material_pos + 1];
+            shared_tail = i[#4,material_pos + 3];
+            tex_r = -2;
+            if (ref_prim>=0 && ref_prim<prim, if (tex_root[ref_prim]>=0, tex_r = tex_root[ref_prim]))
+          ), tex_r = prim)
+        ));
+        tex_root[prim] = tex_r;
+        prim_cand[prim] = (
+          (mat_len==3 && opa_len==1 && (prim_n==3 || prim_n==4)) ||
+          (tex_r>=0 && opa_len==1 && (prim_n==9 || prim_n==12))
+        );
+        if (tex_r>=0 && tex_r != prim && !prim_cand[prim], tex_blocked[tex_r] = 1);
+        prim_pos += prim_n + 1;
+        material_pos += mat_len;
+        opacity_pos += opa_len
+      ));
+
+      for (prim = 0, prim<nb_prims, ++prim, (
+        prim_first_tri[prim] = -1;
+        prim_is_quad[prim] = 0;
+        if (prim_cand[prim] && !(tex_root[prim]>=0 && tex_blocked[tex_root[prim]]), (
+          prim_first_tri[prim] = nb_tris;
+          prim_is_quad[prim] = (prim_type[prim]==4 || prim_type[prim]==12);
+          nb_tris += 1 + prim_is_quad[prim]
+        ))
+      ));
+
+      tri_vertices = vector$size_t3();
+      tri_alive = vector$size_t1();
+      tri_color = vector$size_t3();
+      tri_opacity = vector$size_t1();
+      tri_tex = vector$size_t1();
+      tri_uv = vector$size_t6();
+      split_idx = vector6();
+      for (prim = 0, prim<nb_prims, ++prim, (
+        tri = prim_first_tri[prim];
+        if (tri>=0, (
+          is_q = prim_is_quad[prim];
+          vpos = prim_offset[prim] + 1;
+          upos = vpos + 3 + is_q;
+          tex_r = tex_root[prim];
+          if (tex_r>=0, has_tex = 1);
+          if (is_q, (
+            diag_02 = dist2(i[#3,vpos],i[#3,vpos + 2]);
+            diag_13 = dist2(i[#3,vpos + 1],i[#3,vpos + 3]);
+            if (diag_02<=diag_13, (
+              split_idx[0] = 0; split_idx[1] = 1; split_idx[2] = 2;
+              split_idx[3] = 0; split_idx[4] = 2; split_idx[5] = 3
+            ), (
+              split_idx[0] = 0; split_idx[1] = 1; split_idx[2] = 3;
+              split_idx[3] = 1; split_idx[4] = 2; split_idx[5] = 3
+            ))
+          ), (split_idx[0] = 0; split_idx[1] = 1; split_idx[2] = 2));
+          for (sub_tri = 0, sub_tri<=is_q, ++sub_tri, (
+            sub = tri + sub_tri;
+            for (corner = 0, corner<3, ++corner, (
+              idx = split_idx[3*sub_tri + corner];
+              tri_vertices[3*sub + corner] = i[#3,vpos + idx];
+              if (tex_r>=0, (
+                tri_uv[6*sub + 2*corner] = i[#3,upos + 2*idx];
+                tri_uv[6*sub + 2*corner + 1] = i[#3,upos + 2*idx + 1]
+              ), tri_color[3*sub + corner] = i[#4,material_offset[prim] + corner])
+            ));
+            tri_tex[sub] = tex_r;
+            tri_opacity[sub] = i[#5,opacity_offset[prim]];
+            tri_alive[sub] = 1
+          ))
+        ))
+      ));
+
+      bbox_min_x = 1e30;
+      bbox_min_y = 1e30;
+      bbox_min_z = 1e30;
+      bbox_max_x = -1e30;
+      bbox_max_y = -1e30;
+      bbox_max_z = -1e30;
+      for (vertex = 0, vertex<nb_vertices, ++vertex, (
+        bbox_min_x = min(bbox_min_x,coords[3*vertex]);
+        bbox_min_y = min(bbox_min_y,coords[3*vertex + 1]);
+        bbox_min_z = min(bbox_min_z,coords[3*vertex + 2]);
+        bbox_max_x = max(bbox_max_x,coords[3*vertex]);
+        bbox_max_y = max(bbox_max_y,coords[3*vertex + 1]);
+        bbox_max_z = max(bbox_max_z,coords[3*vertex + 2])
+      ));
+      if (nb_vertices==0,
+        (bbox_min_x = 0; bbox_min_y = 0; bbox_min_z = 0; bbox_max_x = 0; bbox_max_y = 0; bbox_max_z = 0));
+      bbox_diag = sqrt((bbox_max_x - bbox_min_x) ^ 2 + (bbox_max_y - bbox_min_y) ^ 2 + (bbox_max_z - bbox_min_z) ^ 2);
+      if (bbox_diag<=0, bbox_diag = 1);
+      center_x = (bbox_min_x + bbox_max_x) / 2;
+      center_y = (bbox_min_y + bbox_max_y) / 2;
+      center_z = (bbox_min_z + bbox_max_z) / 2;
+      for (vertex = 0, vertex<nb_vertices, ++vertex,
+        (
+          coords[3*vertex] = (coords[3*vertex] - center_x) / bbox_diag;
+          coords[3*vertex + 1] = (coords[3*vertex + 1] - center_y) / bbox_diag;
+          coords[3*vertex + 2] = (coords[3*vertex + 2] - center_z) / bbox_diag
+        ));
+
+      same_position(vertex_a,vertex_b) = (
+        abs(coords[3*vertex_a] - coords[3*vertex_b])<weld_tolerance &&
+        abs(coords[3*vertex_a + 1] - coords[3*vertex_b + 1])<weld_tolerance &&
+        abs(coords[3*vertex_a + 2] - coords[3*vertex_b + 2])<weld_tolerance
+      );
+
+      hash_size = 2*nb_vertices + 1;
+      hash_table = vector$size_vhash();
+      for (index = 0, index<hash_size, ++index, hash_table[index] = -1);
+      vertex_rep = vector$size_v1();
+      weld_tolerance = 1e-7;
+      for (vertex = 0, vertex<nb_vertices, ++vertex, (
+        cell_x = round(coords[3*vertex] / weld_tolerance);
+        cell_y = round(coords[3*vertex + 1] / weld_tolerance);
+        cell_z = round(coords[3*vertex + 2] / weld_tolerance);
+        slot = abs(cell_x*73856093 + cell_y*19349663 + cell_z*83492791) % hash_size;
+        found = -1;
+        searching = 1;
+        while (searching, (
+          occupant = hash_table[slot];
+          if (occupant<0, searching = 0, (
+            if (same_position(occupant, vertex),
+              (found = occupant; searching = 0), slot = (slot + 1) % hash_size)
+          ))
+        ));
+        if (found>=0, vertex_rep[vertex] = found, (vertex_rep[vertex] = vertex; hash_table[slot] = vertex))
+      ));
+
+      tri_is_degenerate(tri) = (
+        tri_vertices[3*tri]==tri_vertices[3*tri + 1] ||
+        tri_vertices[3*tri]==tri_vertices[3*tri + 2] ||
+        tri_vertices[3*tri + 1]==tri_vertices[3*tri + 2]
+      );
+
+      nb_alive_tris = 0;
+      for (tri = 0, tri<nb_tris, ++tri, if (tri_alive[tri], (
+        for (corner = 0, corner<3, ++corner,
+          tri_vertices[3*tri + corner] = vertex_rep[tri_vertices[3*tri + corner]]);
+        if (tri_is_degenerate(tri), tri_alive[tri] = 0, ++nb_alive_tris)
+      )));
+
+      vertex_locked = vector$size_v1();
+      for (prim = 0, prim<nb_prims, ++prim, if (prim_first_tri[prim]<0, (
+        prim_n = prim_type[prim];
+        nb_indices = nb_vertex_indices(prim_n);
+        for (corner = 0, corner<nb_indices, ++corner,
+          vertex_locked[vertex_rep[i[#3,prim_offset[prim] + 1 + corner]]] = 1)
+      )));
+
+      list_head = vector$size_v1();
+      list_tail = vector$size_v1();
+      list_next = vector$size_t3();
+      list_tri = vector$size_t3();
+      for (vertex = 0, vertex<nb_vertices, ++vertex, (list_head[vertex] = -1; list_tail[vertex] = -1));
+      nb_nodes = 0;
+      for (tri = 0, tri<nb_tris, ++tri, if (tri_alive[tri], for (corner = 0, corner<3, ++corner, (
+        corner_vertex = tri_vertices[3*tri + corner];
+        list_tri[nb_nodes] = tri;
+        list_next[nb_nodes] = -1;
+        if (list_head[corner_vertex]<0,
+          list_head[corner_vertex] = nb_nodes,
+          list_next[list_tail[corner_vertex]] = nb_nodes);
+        list_tail[corner_vertex] = nb_nodes;
+        ++nb_nodes
+      ))));
+
+      vertex_version = vector$size_v1();
+      vertex_alive = vector$size_v1();
+      vertex_on_border = vector$size_v1();
+      quadric = vector$size_v10();
+      for (vertex = 0, vertex<nb_vertices, ++vertex, vertex_alive[vertex] = (vertex_rep[vertex]==vertex));
+      stamp_a = vector$size_v1();
+      stamp_b = vector$size_v1();
+      stamp_c = vector$size_v1();
+      stamp_init = vector$size_v1();
+      edge_tri = vector$size_v1();
+      new_uv = vector$size_t2();
+      state = vector16();
+      HEAP_SIZE = 0;
+      TOP_COST = 1;
+      TOP_A = 2;
+      TOP_B = 3;
+      TOP_VER_A = 4;
+      TOP_VER_B = 5;
+      STAMP_COUNTER = 6;
+      ALIVE_TRIS = 7;
+      UV_U = 8;
+      UV_V = 9;
+      BEST_COST = 10;
+      BEST_X = 11;
+      BEST_Y = 12;
+      BEST_Z = 13;
+      pair_quadric = vector10();
+      tri_normal = vector4();
+      old_corner = vector9();
+      new_corner = vector9();
+      heap_capacity = 12*nb_prims + 1024;
+      heap_cost = vector$size_heap();
+      heap_vertex_a = vector$size_heap();
+      heap_vertex_b = vector$size_heap();
+      heap_version_a = vector$size_heap();
+      heap_version_b = vector$size_heap();
+      state[STAMP_COUNTER] = nb_vertices + 2;
+      state[ALIVE_TRIS] = nb_alive_tris;
+
+      tri_has_vertex(tri,vertex) = (
+        tri_vertices[3*tri]==vertex ||
+        tri_vertices[3*tri + 1]==vertex ||
+        tri_vertices[3*tri + 2]==vertex
+      );
+      edge_is_valid(vertex_a,vertex_b,version_a,version_b) = (
+        vertex_alive[vertex_a] &&
+        vertex_alive[vertex_b] &&
+        vertex_version[vertex_a]==version_a &&
+        vertex_version[vertex_b]==version_b
+      );
+
+      tri_corner(tri,vertex) = (
+        (tri_vertices[3*tri]==vertex)?0:((tri_vertices[3*tri + 1]==vertex)?1:2)
+      );
+
+      face_uv(face,x,y,z) = (
+        fv_a = tri_vertices[3*face];
+        fv_b = tri_vertices[3*face + 1];
+        fv_c = tri_vertices[3*face + 2];
+        fe1_x = coords[3*fv_b] - coords[3*fv_a];
+        fe1_y = coords[3*fv_b + 1] - coords[3*fv_a + 1];
+        fe1_z = coords[3*fv_b + 2] - coords[3*fv_a + 2];
+        fe2_x = coords[3*fv_c] - coords[3*fv_a];
+        fe2_y = coords[3*fv_c + 1] - coords[3*fv_a + 1];
+        fe2_z = coords[3*fv_c + 2] - coords[3*fv_a + 2];
+        fq_x = x - coords[3*fv_a];
+        fq_y = y - coords[3*fv_a + 1];
+        fq_z = z - coords[3*fv_a + 2];
+        fg11 = fe1_x*fe1_x + fe1_y*fe1_y + fe1_z*fe1_z;
+        fg12 = fe1_x*fe2_x + fe1_y*fe2_y + fe1_z*fe2_z;
+        fg22 = fe2_x*fe2_x + fe2_y*fe2_y + fe2_z*fe2_z;
+        fr1 = fq_x*fe1_x + fq_y*fe1_y + fq_z*fe1_z;
+        fr2 = fq_x*fe2_x + fq_y*fe2_y + fq_z*fe2_z;
+        fdet = fg11*fg22 - fg12*fg12;
+        fok = fdet>1e-9*fg11*fg22;
+        if (fok, (
+          fcoef_a = (fr1*fg22 - fr2*fg12) / fdet;
+          fcoef_b = (fr2*fg11 - fr1*fg12) / fdet;
+          state[UV_U] = tri_uv[6*face] +
+            fcoef_a*(tri_uv[6*face + 2] - tri_uv[6*face]) + fcoef_b*(tri_uv[6*face + 4] - tri_uv[6*face]);
+          state[UV_V] = tri_uv[6*face + 1] +
+            fcoef_a*(tri_uv[6*face + 3] - tri_uv[6*face + 1]) + fcoef_b*(tri_uv[6*face + 5] - tri_uv[6*face + 1])
+        ));
+        fok
+      );
+
+      uv_edge_seam(tri_a,tri_b,vertex_a,vertex_b) = (
+        sa1 = tri_corner(tri_a,vertex_a);
+        sb1 = tri_corner(tri_b,vertex_a);
+        sa2 = tri_corner(tri_a,vertex_b);
+        sb2 = tri_corner(tri_b,vertex_b);
+        max(
+          abs(tri_uv[6*tri_a + 2*sa1] - tri_uv[6*tri_b + 2*sb1]),
+          abs(tri_uv[6*tri_a + 2*sa1 + 1] - tri_uv[6*tri_b + 2*sb1 + 1]),
+          abs(tri_uv[6*tri_a + 2*sa2] - tri_uv[6*tri_b + 2*sb2]),
+          abs(tri_uv[6*tri_a + 2*sa2 + 1] - tri_uv[6*tri_b + 2*sb2 + 1])
+        )>uv_tolerance
+      );
+
+      add_plane_to_quadric(vertex,plane_a,plane_b,plane_c,plane_d,weight) = (
+        base = 10*vertex;
+        quadric[base] = quadric[base] + weight*plane_a*plane_a;
+        quadric[base + 1] = quadric[base + 1] + weight*plane_a*plane_b;
+        quadric[base + 2] = quadric[base + 2] + weight*plane_a*plane_c;
+        quadric[base + 3] = quadric[base + 3] + weight*plane_a*plane_d;
+        quadric[base + 4] = quadric[base + 4] + weight*plane_b*plane_b;
+        quadric[base + 5] = quadric[base + 5] + weight*plane_b*plane_c;
+        quadric[base + 6] = quadric[base + 6] + weight*plane_b*plane_d;
+        quadric[base + 7] = quadric[base + 7] + weight*plane_c*plane_c;
+        quadric[base + 8] = quadric[base + 8] + weight*plane_c*plane_d;
+        quadric[base + 9] = quadric[base + 9] + weight*plane_d*plane_d
+      );
+
+      compute_tri_normal(tri) = (
+        corner0 = tri_vertices[3*tri];
+        corner1 = tri_vertices[3*tri + 1];
+        corner2 = tri_vertices[3*tri + 2];
+        edge1_x = coords[3*corner1] - coords[3*corner0];
+        edge1_y = coords[3*corner1 + 1] - coords[3*corner0 + 1];
+        edge1_z = coords[3*corner1 + 2] - coords[3*corner0 + 2];
+        edge2_x = coords[3*corner2] - coords[3*corner0];
+        edge2_y = coords[3*corner2 + 1] - coords[3*corner0 + 1];
+        edge2_z = coords[3*corner2 + 2] - coords[3*corner0 + 2];
+        normal_x = edge1_y*edge2_z - edge1_z*edge2_y;
+        normal_y = edge1_z*edge2_x - edge1_x*edge2_z;
+        normal_z = edge1_x*edge2_y - edge1_y*edge2_x;
+        normal_len = sqrt(normal_x*normal_x + normal_y*normal_y + normal_z*normal_z);
+        tri_normal[3] = normal_len;
+        if (normal_len<=0, normal_len = 1);
+        tri_normal[0] = normal_x / normal_len;
+        tri_normal[1] = normal_y / normal_len;
+        tri_normal[2] = normal_z / normal_len
+      );
+
+      quadric_error(x,y,z) = (
+        error = pair_quadric[0]*x*x +
+          2*pair_quadric[1]*x*y +
+          2*pair_quadric[2]*x*z +
+          2*pair_quadric[3]*x +
+          pair_quadric[4]*y*y +
+          2*pair_quadric[5]*y*z +
+          2*pair_quadric[6]*y +
+          pair_quadric[7]*z*z +
+          2*pair_quadric[8]*z +
+          pair_quadric[9];
+        max(error,0)
+      );
+
+      try_position(x,y,z) = (
+        cost = quadric_error(x,y,z);
+        if (cost<state[BEST_COST],
+          (state[BEST_COST] = cost; state[BEST_X] = x; state[BEST_Y] = y; state[BEST_Z] = z))
+      );
+
+      evaluate_edge(vertex_a,vertex_b) = (
+        for (component = 0, component<10, ++component,
+          pair_quadric[component] = quadric[10*vertex_a + component] + quadric[10*vertex_b + component]);
+        a_x = coords[3*vertex_a];
+        a_y = coords[3*vertex_a + 1];
+        a_z = coords[3*vertex_a + 2];
+        b_x = coords[3*vertex_b];
+        b_y = coords[3*vertex_b + 1];
+        b_z = coords[3*vertex_b + 2];
+        locked_a = vertex_locked[vertex_a];
+        locked_b = vertex_locked[vertex_b];
+        state[BEST_COST] = 1e30;
+        if (!(locked_a && locked_b), (
+          if (!locked_b, try_position(a_x,a_y,a_z));
+          if (!locked_a, try_position(b_x,b_y,b_z));
+          if (!locked_a && !locked_b, (
+            try_position(0.5*(a_x + b_x),0.5*(a_y + b_y),0.5*(a_z + b_z));
+            q00 = pair_quadric[0];
+            q01 = pair_quadric[1];
+            q02 = pair_quadric[2];
+            q03 = pair_quadric[3];
+            q11 = pair_quadric[4];
+            q12 = pair_quadric[5];
+            q13 = pair_quadric[6];
+            q22 = pair_quadric[7];
+            q23 = pair_quadric[8];
+            cofactor_00 = q11*q22 - q12*q12;
+            cofactor_01 = q02*q12 - q01*q22;
+            cofactor_02 = q01*q12 - q02*q11;
+            cofactor_11 = q00*q22 - q02*q02;
+            cofactor_12 = q01*q02 - q00*q12;
+            cofactor_22 = q00*q11 - q01*q01;
+            determinant = q00*cofactor_00 + q01*cofactor_01 + q02*cofactor_02;
+            q_trace = q00 + q11 + q22;
+            if (q_trace>0 && abs(determinant)>1e-9*q_trace*q_trace*q_trace, (
+              optimal_x = -(cofactor_00*q03 + cofactor_01*q13 + cofactor_02*q23) / determinant;
+              optimal_y = -(cofactor_01*q03 + cofactor_11*q13 + cofactor_12*q23) / determinant;
+              optimal_z = -(cofactor_02*q03 + cofactor_12*q13 + cofactor_22*q23) / determinant;
+              try_position(optimal_x,optimal_y,optimal_z)
+            ))
+          ))
+        ))
+      );
+
+      compact_tri_list(vertex) = (
+        previous_node = -1;
+        node = list_head[vertex];
+        while (node>=0, (
+          next_node = list_next[node];
+          tri = list_tri[node];
+          if (tri_alive[tri] && tri_has_vertex(tri,vertex),
+            (
+              if (previous_node<0, list_head[vertex] = node, list_next[previous_node] = node);
+              previous_node = node
+            ));
+          node = next_node
+        ));
+        if (previous_node<0, list_head[vertex] = -1, list_next[previous_node] = -1);
+        list_tail[vertex] = previous_node
+      );
+
+      heap_move(to_slot,from_slot) = (
+        heap_cost[to_slot] = heap_cost[from_slot];
+        heap_vertex_a[to_slot] = heap_vertex_a[from_slot];
+        heap_vertex_b[to_slot] = heap_vertex_b[from_slot];
+        heap_version_a[to_slot] = heap_version_a[from_slot];
+        heap_version_b[to_slot] = heap_version_b[from_slot]
+      );
+
+      heap_entry_is_valid(slot) = (
+        edge_is_valid(heap_vertex_a[slot],heap_vertex_b[slot],heap_version_a[slot],heap_version_b[slot])
+      );
+
+      tri_colors_differ(tri_a,tri_b) = (
+        tri_tex[tri_a]!=tri_tex[tri_b] ||
+        abs(tri_color[3*tri_a] - tri_color[3*tri_b]) +
+        abs(tri_color[3*tri_a + 1] - tri_color[3*tri_b + 1]) +
+        abs(tri_color[3*tri_a + 2] - tri_color[3*tri_b + 2]) +
+        abs(tri_opacity[tri_a] - tri_opacity[tri_b])>1e-3
+      );
+
+      heap_sift_down(start_slot) = (
+        slot = start_slot;
+        heap_size = state[HEAP_SIZE];
+        moving_cost = heap_cost[slot];
+        moving_vertex_a = heap_vertex_a[slot];
+        moving_vertex_b = heap_vertex_b[slot];
+        moving_version_a = heap_version_a[slot];
+        moving_version_b = heap_version_b[slot];
+        moving = 1;
+        while (moving, (
+          child = 2*slot + 1;
+          if (child>=heap_size, moving = 0, (
+            if (child + 1<heap_size, if (heap_cost[child + 1]<heap_cost[child], ++child));
+            if (heap_cost[child]<moving_cost, (heap_move(slot,child); slot = child), moving = 0)
+          ))
+        ));
+        heap_cost[slot] = moving_cost;
+        heap_vertex_a[slot] = moving_vertex_a;
+        heap_vertex_b[slot] = moving_vertex_b;
+        heap_version_a[slot] = moving_version_a;
+        heap_version_b[slot] = moving_version_b
+      );
+
+      heap_rebuild() = (
+        heap_size = state[HEAP_SIZE];
+        nb_valid = 0;
+        for (slot = 0, slot<heap_size, ++slot, if (heap_entry_is_valid(slot), (
+          heap_move(nb_valid,slot);
+          ++nb_valid
+        )));
+        state[HEAP_SIZE] = nb_valid;
+        for (slot = floor(nb_valid / 2) - 1, slot>=0, --slot, heap_sift_down(slot))
+      );
+
+      heap_push(cost,vertex_a,vertex_b,version_a,version_b) = (
+        if (state[HEAP_SIZE]>=heap_capacity, heap_rebuild());
+        slot = state[HEAP_SIZE];
+        state[HEAP_SIZE] = slot + 1;
+        moving = 1;
+        while (moving, (
+          if (slot<=0, moving = 0, (
+            parent = floor((slot - 1) / 2);
+            if (heap_cost[parent]>cost, (heap_move(slot,parent); slot = parent), moving = 0)
+          ))
+        ));
+        heap_cost[slot] = cost;
+        heap_vertex_a[slot] = vertex_a;
+        heap_vertex_b[slot] = vertex_b;
+        heap_version_a[slot] = version_a;
+        heap_version_b[slot] = version_b
+      );
+
+      heap_pop() = (
+        heap_size = state[HEAP_SIZE];
+        state[TOP_COST] = heap_cost[0];
+        state[TOP_A] = heap_vertex_a[0];
+        state[TOP_B] = heap_vertex_b[0];
+        state[TOP_VER_A] = heap_version_a[0];
+        state[TOP_VER_B] = heap_version_b[0];
+        heap_size = heap_size - 1;
+        state[HEAP_SIZE] = heap_size;
+        if (heap_size>0, (heap_move(0,heap_size); heap_sift_down(0)))
+      );
+
+      flips_triangle(tri,moved_vertex,x,y,z) = (
+        for (corner = 0, corner<3, ++corner, (
+          vertex = tri_vertices[3*tri + corner];
+          old_corner[3*corner] = coords[3*vertex];
+          old_corner[3*corner + 1] = coords[3*vertex + 1];
+          old_corner[3*corner + 2] = coords[3*vertex + 2];
+          new_corner[3*corner] = coords[3*vertex];
+          new_corner[3*corner + 1] = coords[3*vertex + 1];
+          new_corner[3*corner + 2] = coords[3*vertex + 2];
+          if (vertex==moved_vertex, (
+            new_corner[3*corner] = x;
+            new_corner[3*corner + 1] = y;
+            new_corner[3*corner + 2] = z
+          ))
+        ));
+        e1_x = old_corner[3] - old_corner[0];
+        e1_y = old_corner[4] - old_corner[1];
+        e1_z = old_corner[5] - old_corner[2];
+        e2_x = old_corner[6] - old_corner[0];
+        e2_y = old_corner[7] - old_corner[1];
+        e2_z = old_corner[8] - old_corner[2];
+        old_nx = e1_y*e2_z - e1_z*e2_y;
+        old_ny = e1_z*e2_x - e1_x*e2_z;
+        old_nz = e1_x*e2_y - e1_y*e2_x;
+        e1_x = new_corner[3] - new_corner[0];
+        e1_y = new_corner[4] - new_corner[1];
+        e1_z = new_corner[5] - new_corner[2];
+        e2_x = new_corner[6] - new_corner[0];
+        e2_y = new_corner[7] - new_corner[1];
+        e2_z = new_corner[8] - new_corner[2];
+        new_nx = e1_y*e2_z - e1_z*e2_y;
+        new_ny = e1_z*e2_x - e1_x*e2_z;
+        new_nz = e1_x*e2_y - e1_y*e2_x;
+        old_len = sqrt(old_nx*old_nx + old_ny*old_ny + old_nz*old_nz);
+        new_len = sqrt(new_nx*new_nx + new_ny*new_ny + new_nz*new_nz);
+        (new_len<=1e-14) || (old_nx*new_nx + old_ny*new_ny + old_nz*new_nz<0.2*old_len*new_len)
+      );
+
+      uv_pair_conflict(pt1,pt2,pw) = (
+        pc1 = tri_corner(pt1,pw);
+        pc2 = tri_corner(pt2,pw);
+        (tri_tex[pt1]==tri_tex[pt2]) &&
+        (max(abs(tri_uv[6*pt1 + 2*pc1] - tri_uv[6*pt2 + 2*pc2]),
+             abs(tri_uv[6*pt1 + 2*pc1 + 1] - tri_uv[6*pt2 + 2*pc2 + 1]))<=uv_tolerance) &&
+        (max(abs(new_uv[2*pt1] - new_uv[2*pt2]),abs(new_uv[2*pt1 + 1] - new_uv[2*pt2 + 1]))>uv_tolerance)
+      );
+
+      uv_collapse_ok(kept_v,removed_v,x,y,z) = (
+        uvok = 1;
+        uvstamp = state[STAMP_COUNTER] + 1;
+        state[STAMP_COUNTER] = uvstamp;
+        for (uvside = 0, uvside<2 && uvok, ++uvside, (
+          uvnode = (uvside==0)?list_head[kept_v]:list_head[removed_v];
+          while (uvnode>=0 && uvok, (
+            uvtri = list_tri[uvnode];
+            if (tri_tex[uvtri]>=0 && !(tri_has_vertex(uvtri,kept_v) && tri_has_vertex(uvtri,removed_v)), (
+              uvok = face_uv(uvtri,x,y,z);
+              if (uvok, (
+                new_uv[2*uvtri] = state[UV_U];
+                new_uv[2*uvtri + 1] = state[UV_V];
+                for (uvc = 0, uvc<3 && uvok, ++uvc, (
+                  uvw = tri_vertices[3*uvtri + uvc];
+                  if (uvw != kept_v && uvw != removed_v, (
+                    if (stamp_c[uvw]==uvstamp, (
+                      if (uv_pair_conflict(uvtri,edge_tri[uvw],uvw), uvok = 0)
+                    ), (
+                      stamp_c[uvw] = uvstamp;
+                      edge_tri[uvw] = uvtri
+                    ))
+                  ))
+                ))
+              ))
+            ));
+            uvnode = list_next[uvnode]
+          ))
+        ));
+        uvok
+      );
+
+      can_collapse(kept,removed,x,y,z) = (
+        ok = 1;
+        compact_tri_list(kept);
+        compact_tri_list(removed);
+        stamp = state[STAMP_COUNTER] + 1;
+        state[STAMP_COUNTER] = stamp;
+        node = list_head[kept];
+        while (node>=0,
+          (
+            tri = list_tri[node];
+            for (corner = 0, corner<3, ++corner, stamp_a[tri_vertices[3*tri + corner]] = stamp);
+            node = list_next[node]
+          ));
+        nb_shared = 0;
+        nb_common = 0;
+        node = list_head[removed];
+        while (node>=0, (
+          tri = list_tri[node];
+          if (tri_has_vertex(tri,kept), ++nb_shared);
+          for (corner = 0, corner<3, ++corner, (
+            vertex = tri_vertices[3*tri + corner];
+            if (vertex != kept && vertex != removed && stamp_a[vertex]==stamp && stamp_b[vertex] != stamp,
+              (stamp_b[vertex] = stamp; ++nb_common))
+          ));
+          node = list_next[node]
+        ));
+        if (nb_shared<1 || nb_shared>2 || nb_common != nb_shared, ok = 0);
+        if (ok && vertex_on_border[kept] && vertex_on_border[removed] && nb_shared==2, ok = 0);
+        if (ok, (
+          node = list_head[kept];
+          while (node>=0 && ok,
+            (
+              tri = list_tri[node];
+              if (!tri_has_vertex(tri,removed), if (flips_triangle(tri,kept,x,y,z), ok = 0));
+              node = list_next[node]
+            ));
+          node = list_head[removed];
+          while (node>=0 && ok,
+            (
+              tri = list_tri[node];
+              if (!tri_has_vertex(tri,kept), if (flips_triangle(tri,removed,x,y,z), ok = 0));
+              node = list_next[node]
+            ))
+        ));
+        if (ok && has_tex, ok = uv_collapse_ok(kept,removed,x,y,z));
+        ok
+      );
+
+      collapse_edge(kept,removed,x,y,z) = (
+        node = list_head[kept];
+        while (node>=0, (
+          tri = list_tri[node];
+          if (tri_tex[tri]>=0 && !tri_has_vertex(tri,removed), (
+            corner = tri_corner(tri,kept);
+            tri_uv[6*tri + 2*corner] = new_uv[2*tri];
+            tri_uv[6*tri + 2*corner + 1] = new_uv[2*tri + 1]
+          ));
+          node = list_next[node]
+        ));
+        coords[3*kept] = x;
+        coords[3*kept + 1] = y;
+        coords[3*kept + 2] = z;
+        vertex_version[kept] = vertex_version[kept] + 1;
+        vertex_version[removed] = vertex_version[removed] + 1;
+        vertex_alive[removed] = 0;
+        for (component = 0, component<10, ++component,
+          quadric[10*kept + component] = quadric[10*kept + component] + quadric[10*removed + component]);
+        if (vertex_on_border[removed], vertex_on_border[kept] = 1);
+        node = list_head[removed];
+        while (node>=0, (
+          tri = list_tri[node];
+          if (tri_has_vertex(tri,kept), (tri_alive[tri] = 0; state[ALIVE_TRIS] = state[ALIVE_TRIS] - 1),
+            (
+              if (tri_tex[tri]>=0, (
+                corner = tri_corner(tri,removed);
+                tri_uv[6*tri + 2*corner] = new_uv[2*tri];
+                tri_uv[6*tri + 2*corner + 1] = new_uv[2*tri + 1]
+              ));
+              for (corner = 0, corner<3, ++corner, if (tri_vertices[3*tri + corner]==removed, tri_vertices[3*tri + corner] = kept))
+            ));
+          node = list_next[node]
+        ));
+        if (list_head[removed]>=0, (
+          if (list_head[kept]<0,
+            (list_head[kept] = list_head[removed]; list_tail[kept] = list_tail[removed]),
+            (list_next[list_tail[kept]] = list_head[removed]; list_tail[kept] = list_tail[removed]));
+          list_head[removed] = -1;
+          list_tail[removed] = -1
+        ))
+      );
+
+      for (tri = 0, tri<nb_tris, ++tri, if (tri_alive[tri], (
+        compute_tri_normal(tri);
+        if (tri_normal[3]>0, (
+          plane_a = tri_normal[0];
+          plane_b = tri_normal[1];
+          plane_c = tri_normal[2];
+          corner0 = tri_vertices[3*tri];
+          plane_d = -(plane_a*coords[3*corner0] + plane_b*coords[3*corner0 + 1] + plane_c*coords[3*corner0 + 2]);
+          for (corner = 0, corner<3, ++corner,
+            add_plane_to_quadric(tri_vertices[3*tri + corner],plane_a,plane_b,plane_c,plane_d,1))
+        ))
+      )));
+
+      border_weight = 100;
+      for (tri = 0, tri<nb_tris, ++tri, if (tri_alive[tri], (
+        compute_tri_normal(tri);
+        tri_nx = tri_normal[0];
+        tri_ny = tri_normal[1];
+        tri_nz = tri_normal[2];
+        for (corner = 0, corner<3, ++corner, (
+          edge_u = tri_vertices[3*tri + corner];
+          edge_v = tri_vertices[3*tri + (corner + 1) % 3];
+          nb_other = 0;
+          other_tri = -1;
+          node = list_head[edge_u];
+          while (node>=0, (
+            adjacent_tri = list_tri[node];
+            if (adjacent_tri != tri && tri_has_vertex(adjacent_tri,edge_v),
+              (++nb_other; other_tri = adjacent_tri));
+            node = list_next[node]
+          ));
+          constrain = 0;
+          if (nb_other != 1, (
+            vertex_on_border[edge_u] = 1;
+            vertex_on_border[edge_v] = 1;
+            constrain = preserve_boundaries
+          ), (
+            if ((tri_tex[tri]>=0 || tri_tex[other_tri]>=0) &&
+                (tri_tex[tri] != tri_tex[other_tri] || uv_edge_seam(tri,other_tri,edge_u,edge_v)),
+              constrain = 1);
+            if (preserve_colors && tri_colors_differ(tri,other_tri), constrain = 1)
+          ));
+          if (constrain, (
+            edge_dx = coords[3*edge_v] - coords[3*edge_u];
+            edge_dy = coords[3*edge_v + 1] - coords[3*edge_u + 1];
+            edge_dz = coords[3*edge_v + 2] - coords[3*edge_u + 2];
+            plane_nx = edge_dy*tri_nz - edge_dz*tri_ny;
+            plane_ny = edge_dz*tri_nx - edge_dx*tri_nz;
+            plane_nz = edge_dx*tri_ny - edge_dy*tri_nx;
+            plane_len = sqrt(plane_nx*plane_nx + plane_ny*plane_ny + plane_nz*plane_nz);
+            if (plane_len>0, (
+              plane_nx = plane_nx / plane_len;
+              plane_ny = plane_ny / plane_len;
+              plane_nz = plane_nz / plane_len;
+              plane_d = -(plane_nx*coords[3*edge_u] + plane_ny*coords[3*edge_u + 1] + plane_nz*coords[3*edge_u + 2]);
+              add_plane_to_quadric(edge_u,plane_nx,plane_ny,plane_nz,plane_d,border_weight);
+              add_plane_to_quadric(edge_v,plane_nx,plane_ny,plane_nz,plane_d,border_weight)
+            ))
+          ))
+        ))
+      )));
+
+      for (vertex = 0, vertex<nb_vertices, ++vertex, if (vertex_alive[vertex] && list_head[vertex]>=0, (
+        node = list_head[vertex];
+        while (node>=0, (
+          tri = list_tri[node];
+          for (corner = 0, corner<3, ++corner, (
+            neighbor = tri_vertices[3*tri + corner];
+            if (neighbor>vertex && stamp_init[neighbor] != vertex + 1, (
+              stamp_init[neighbor] = vertex + 1;
+              evaluate_edge(vertex,neighbor);
+              if (state[BEST_COST]<1e29,
+                heap_push(
+                  state[BEST_COST],
+                  vertex,
+                  neighbor,
+                  vertex_version[vertex],
+                  vertex_version[neighbor]))
+            ))
+          ));
+          node = list_next[node]
+        ))
+      )));
+
+      threshold = tolerance*tolerance;
+      while (state[HEAP_SIZE]>0 && state[ALIVE_TRIS]>4, (
+        heap_pop();
+        plane_c = state[TOP_COST];
+        kept = state[TOP_A];
+        removed = state[TOP_B];
+        if (plane_c>threshold, state[HEAP_SIZE] = 0, (
+          if (edge_is_valid(kept,removed,state[TOP_VER_A],state[TOP_VER_B]), (
+            if (vertex_locked[removed] && !vertex_locked[kept],
+              (swap = kept; kept = removed; removed = swap));
+            evaluate_edge(kept,removed);
+            new_x = state[BEST_X];
+            new_y = state[BEST_Y];
+            new_z = state[BEST_Z];
+            if (state[BEST_COST]<1e29 && can_collapse(kept,removed,new_x,new_y,new_z), (
+              collapse_edge(kept,removed,new_x,new_y,new_z);
+              compact_tri_list(kept);
+              stamp = state[STAMP_COUNTER] + 1;
+              state[STAMP_COUNTER] = stamp;
+              node = list_head[kept];
+              while (node>=0, (
+                tri = list_tri[node];
+                for (corner = 0, corner<3, ++corner, (
+                  neighbor = tri_vertices[3*tri + corner];
+                  if (neighbor != kept && stamp_a[neighbor] != stamp, (
+                    stamp_a[neighbor] = stamp;
+                    evaluate_edge(kept,neighbor);
+                    if (state[BEST_COST]<1e29,
+                      heap_push(
+                        state[BEST_COST],
+                        kept,
+                        neighbor,
+                        vertex_version[kept],
+                        vertex_version[neighbor]))
+                  ))
+                ));
+                node = list_next[node]
+              ))
+            ))
+          ))
+        ))
+      ));
+
+      vertex_referenced = vector$size_v1();
+      vertex_new_id = vector$size_v1();
+      for (tri = 0, tri<nb_tris, ++tri,
+        if (tri_alive[tri],
+          for (corner = 0, corner<3, ++corner, vertex_referenced[tri_vertices[3*tri + corner]] = 1)));
+      nb_out_vertices = 0;
+      for (vertex = 0, vertex<nb_vertices, ++vertex, if (vertex_alive[vertex] && (vertex_referenced[vertex] || vertex_locked[vertex]), (
+        vertex_new_id[vertex] = nb_out_vertices;
+        if (vertex_version[vertex]==0, (
+          i[#6,3*nb_out_vertices] = i[#2,3*vertex];
+          i[#6,3*nb_out_vertices + 1] = i[#2,3*vertex + 1];
+          i[#6,3*nb_out_vertices + 2] = i[#2,3*vertex + 2]
+        ), (
+          i[#6,3*nb_out_vertices] = coords[3*vertex]*bbox_diag + center_x;
+          i[#6,3*nb_out_vertices + 1] = coords[3*vertex + 1]*bbox_diag + center_y;
+          i[#6,3*nb_out_vertices + 2] = coords[3*vertex + 2]*bbox_diag + center_z
+        ));
+        ++nb_out_vertices
+      )));
+
+      prim_new_id = vector$size_p1();
+      nb_out_prims = 0;
+      for (prim = 0, prim<nb_prims, ++prim, (
+        prim_new_id[prim] = nb_out_prims;
+        if (prim_first_tri[prim]<0,
+          ++nb_out_prims,
+          for (sub_tri = 0, sub_tri<=prim_is_quad[prim], ++sub_tri,
+            if (tri_alive[prim_first_tri[prim] + sub_tri], ++nb_out_prims)))
+      ));
+
+      out_prim_pos = 0;
+      out_color_pos = 0;
+      out_opacity_pos = 0;
+      out_id = 0;
+      for (prim = 0, prim<nb_prims, ++prim, (
+        if (prim_first_tri[prim]>=0, (
+          for (sub_tri = 0, sub_tri<=prim_is_quad[prim], ++sub_tri, (
+            tri = prim_first_tri[prim] + sub_tri;
+            if (tri_alive[tri], (
+              tex_r = tri_tex[tri];
+              if (tex_r<0, (
+                i[#7,out_prim_pos] = 3;
+                for (corner = 0, corner<3, ++corner,
+                  i[#7,out_prim_pos + 1 + corner] = vertex_new_id[tri_vertices[3*tri + corner]]);
+                out_prim_pos += 4;
+                for (corner = 0, corner<3, ++corner,
+                  i[#8,out_color_pos + corner] = tri_color[3*tri + corner]);
+                out_color_pos += 3
+              ), (
+                i[#7,out_prim_pos] = 9;
+                for (corner = 0, corner<3, ++corner, (
+                  i[#7,out_prim_pos + 1 + corner] = vertex_new_id[tri_vertices[3*tri + corner]];
+                  i[#7,out_prim_pos + 4 + 2*corner] = round(tri_uv[6*tri + 2*corner]);
+                  i[#7,out_prim_pos + 5 + 2*corner] = round(tri_uv[6*tri + 2*corner + 1])
+                ));
+                out_prim_pos += 10;
+                if (prim_first_tri[tex_r]<0, (
+                  i[#8,out_color_pos] = -128;
+                  i[#8,out_color_pos + 1] = prim_new_id[tex_r];
+                  i[#8,out_color_pos + 2] = 0;
+                  i[#8,out_color_pos + 3] = shared_tail;
+                  out_color_pos += 4
+                ), (
+                  if (tex_holder[tex_r]==0, (
+                    tex_holder[tex_r] = out_id + 1;
+                    for (corner = 0, corner<material_length[tex_r], ++corner,
+                      i[#8,out_color_pos + corner] = i[#4,material_offset[tex_r] + corner]);
+                    out_color_pos += material_length[tex_r]
+                  ), (
+                    i[#8,out_color_pos] = -128;
+                    i[#8,out_color_pos + 1] = tex_holder[tex_r] - 1;
+                    i[#8,out_color_pos + 2] = 0;
+                    i[#8,out_color_pos + 3] = shared_tail;
+                    out_color_pos += 4
+                  ))
+                ))
+              ));
+              i[#9,out_opacity_pos] = tri_opacity[tri];
+              out_opacity_pos += 1;
+              ++out_id
+            ))
+          ))
+        ), (
+          prim_n = prim_type[prim];
+          nb_indices = nb_vertex_indices(prim_n);
+          i[#7,out_prim_pos] = prim_n;
+          for (corner = 0, corner<prim_n, ++corner, (
+            value = i[#3,prim_offset[prim] + 1 + corner];
+            if (corner<nb_indices, value = vertex_new_id[vertex_rep[value]]);
+            i[#7,out_prim_pos + 1 + corner] = value
+          ));
+          out_prim_pos += prim_n + 1;
+          mat_len = material_length[prim];
+          shared_ref = (i[#4,material_offset[prim]]==-128 && mat_len==4 && i[#4,material_offset[prim] + 2]==0);
+          for (corner = 0, corner<mat_len, ++corner,
+            (
+              value = i[#4,material_offset[prim] + corner];
+              if (shared_ref && corner==1, value = prim_new_id[value]);
+              i[#8,out_color_pos + corner] = value
+            ));
+          out_color_pos += mat_len;
+          opa_len = opacity_length[prim];
+          shared_ref = (i[#5,opacity_offset[prim]]==-128 && opa_len==4 && i[#5,opacity_offset[prim] + 2]==0);
+          for (corner = 0, corner<opa_len, ++corner,
+            (
+              value = i[#5,opacity_offset[prim] + corner];
+              if (shared_ref && corner==1, value = prim_new_id[value]);
+              i[#9,out_opacity_pos + corner] = value
+            ));
+          out_opacity_pos += opa_len;
+          ++out_id
+        ))
+      ));
+
+      i[#1,0] = nb_out_vertices;
+      i[#1,1] = nb_out_prims;
+      i[#10,0] = 3*nb_out_vertices;
+      i[#10,1] = out_prim_pos;
+      i[#10,2] = out_color_pos;
+      i[#10,3] = out_opacity_pos;
+      state[ALIVE_TRIS]
+    "
+    z[6] 0,0,0,{i[#10,0]-1} z[7] 0,0,0,{i[#10,1]-1} z[8] 0,0,0,{i[#10,2]-1} z[9] 0,0,0,{i[#10,3]-1} rm[2-5,10] a y
+  }
+
 #@cli size3d
 #@cli : Return bounding box size of the last selected 3D object.
 size3d :
