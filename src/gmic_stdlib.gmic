@@ -520,7 +520,7 @@ reference : skip "${2=}"
 "  - Video files: `.mpeg`, `.avi`, `.mp4`, `.mov`, `.ogg`, `.flv`, ..."\n\
 "  - Generic text or binary data files: `.gmz`, `.cimg`, `.cimgz`, `flo`, `ggr`, `gpl`, `.dlm`, `.asc`, "\
 "`.pfm`, `.raw`, `.txt`, `.h`."\n\
-"  - 3D mesh files: `.off`, `.obj`."\n\
+"  - 3D mesh files: `.off`, `.obj`, `.stl`."\n\
 \n\
 "* When dealing with color images, G'MIC generally reads, writes and displays data using the usual "\
 "sRGB color space."\n\
@@ -5731,6 +5731,130 @@ __input_obj_parse_mtl : skip "${1=}"
         );
       )"
     rm[0-$N]
+  }
+
+#@cli input_stl : filename.stl,_merge_vertices={ 0 | 1 }
+#@cli : Input specified 3D mesh from a binary or ASCII .stl file.
+#@cli : If 'merge_vertices' is set to 1, identical vertices are merged (shared by adjacent triangles).
+#@cli : Default value: 'merge_vertices=1'.
++input_stl : skip ${2=1}
+  e[^-1] "Input 3D mesh from file '"{/"$*"}"'"
+  if !isfile('"$1"') error[0--3] "Command '$0': File '$1' not found." fi
+  size:=fsize('$1')
+  if $size<6 error[0--3] "Command '$0': File '$1' is too short to be a .stl file." fi
+  l[]
+    # ASCII .stl files start with the keyword 'solid' (case-insensitive).
+    i raw:"$1",uint8,5,1,1,1
+    issolid:=(i(0)|32)==115&&(i(1)|32)==111&&(i(2)|32)==108&&(i(3)|32)==105&&(i(4)|32)==100
+    rm
+
+    # Binary if the file size matches the triangle count stored at bytes 80..83.
+    isbin=0
+    if $size>=84
+      i raw:"$1",uint8,4,1,1,1,80
+      nbt:=i(0)+256*(i(1)+256*(i(2)+256*i(3)))
+      rm
+      isbin:=$nbt>=1&&($size==84+50*$nbt||($size>84+50*$nbt&&!$issolid))
+    fi
+
+    if $isbin
+      # Binary .stl: 50 bytes per record (normal 12 + 3 vertices 36 + attribute 2), from byte 84.
+      i raw:"$1",uint8,50,$nbt,1,1,84
+      9,$nbt
+      f[1] "o = 12 + 4*x;
+            b0 = i(#0,o,y); b1 = i(#0,o + 1,y); b2 = i(#0,o + 2,y); b3 = i(#0,o + 3,y);
+            ex = ((b3&127)<<1) | (b2>>7);
+            mt = ((b2&127)<<16) | (b1<<8) | b0;
+            (b3>=128?-1:1)*(ex?8388608 + mt:mt)*2^((ex?ex:1) - 150)"
+      rm[0]
+      nvt:=3*$nbt
+      resize[0] 3,$nvt,1,1,-1
+    else
+      # ASCII .stl: scan the bytes, and parse the 3 numbers following each 'vertex' keyword.
+      if !$issolid error "Command '$0': File '$1' is neither a binary nor an ASCII .stl file." fi
+      i raw:"$1",uint8
+      sz:=h
+      nmax:=int($sz/12)+1 # a vertex needs at least 12 characters.
+      3,$nmax,1,1,0
+      1,1,1,1,0
+      f[2] ">vc = 0;
+        for (p = 0, p<$sz, p = p + 1,
+          ch = i(#0,0,p);
+          if ((ch|32)==118 && (i(#0,0,p + 1)|32)==101 && (i(#0,0,p + 2)|32)==114 && (i(#0,0,p + 3)|32)==116 &&
+            (i(#0,0,p + 4)|32)==101 && (i(#0,0,p + 5)|32)==120 &&
+            i(#0,0,p + 6)>0 && i(#0,0,p + 6)<=32 &&
+            (p==0 || (i(#0,0,p - 1)>0 && i(#0,0,p - 1)<=32)),
+            p = p + 7;
+            repeat(3,k,
+              while (i(#0,0,p)>0 && i(#0,0,p)<=32, p = p + 1);
+              sg = 1; ch = i(#0,0,p);
+              if (ch==45, sg = -1; p = p + 1, if (ch==43, p = p + 1));
+              mt = 0; fd = 0;
+              while (i(#0,0,p)>=48 && i(#0,0,p)<=57, mt = mt*10 + i(#0,0,p) - 48; p = p + 1);
+              if (i(#0,0,p)==46,
+                p = p + 1;
+                while (i(#0,0,p)>=48 && i(#0,0,p)<=57, mt = mt*10 + i(#0,0,p) - 48; fd = fd + 1; p = p + 1));
+              ex = 0;
+              if ((i(#0,0,p)|32)==101,
+                p = p + 1; es = 1; ch = i(#0,0,p);
+                if (ch==45, es = -1; p = p + 1, if (ch==43, p = p + 1));
+                while (i(#0,0,p)>=48 && i(#0,0,p)<=57, ex = ex*10 + i(#0,0,p) - 48; p = p + 1);
+                ex = es*ex);
+              i(#1,k,vc) = sg*mt*10^(ex - fd)
+            );
+            vc = vc + 1
+          )
+        );
+        vc"
+      nvt:=i(0)
+      rm[0,2]
+      if $nvt<3 error "Command '$0': File '$1' contains no triangle." fi
+      if $nvt%3!=0 error "Command '$0': File '$1' is malformed (number of vertices is not a multiple of 3)." fi
+      z[0] 0,0,2,{$nvt-1}
+      nbt:=$nvt/3
+    fi
+
+    # From here, [0] = vertices (3,nvt), 3 consecutive vertices per triangle.
+    if $2
+      # Merge identical vertices with an open-addressing hash table.
+      # [0]=vertices, [1]=hash table, [2]=vertex -> index map, [3]=compacted vertices.
+      msz:=2*$nvt+1
+      $msz,1,1,1,-1
+      1,$nvt
+      3,$nvt
+      f[2] ">begin(nu = 0; lo = im#0; sc = 1/max(iM#0 - lo,1e-30));
+             vx = i(#0,0,y); vy = i(#0,1,y); vz = i(#0,2,y);
+             hh = floor($msz*frac((vx - lo)*sc*7919.1234 + (vy - lo)*sc*104729.5678 + (vz - lo)*sc*1299709.9101))%$msz;
+             idx = -1;
+             while (idx<0,
+               tt = i(#1,hh,0);
+               if(tt<0,
+                 idx = nu; nu = nu + 1; i(#1,hh,0) = idx; i(#3,0,idx) = vx; i(#3,1,idx) = vy; i(#3,2,idx) = vz,
+                 if (i(#3,0,tt)==vx && i(#3,1,tt)==vy && i(#3,2,tt)==vz, idx = tt, hh = (hh + 1)%$msz)));
+             idx"
+      nv:=iM#2+1
+      z[3] 0,0,2,{$nv-1}
+      rm[0,1]                      # -> [0]=map, [1]=vertices
+    else
+      nv=$nvt
+      1,$nvt,1,1,y                 # identity map
+      mv[1] 0                      # -> [0]=map, [1]=vertices
+    fi
+
+    # Primitives: (3,i0,i1,i2) per triangle, then colors and opacities.
+    4,$nbt
+    f[2] "x==0?3:i(#0,0,3*y + x - 1)"
+    3,$nbt,1,1,200
+    1,$nbt,1,1,1
+    rm[0]                          # -> [0]=vertices [1]=primitives [2]=colors [3]=opacities
+
+    # Header + sizes, then assemble the CImg3d vector.
+    ({'CImg3d'})
+    ($nv,$nbt)
+    mv[5] 0
+    mv[5] 0
+    y a y
+    => "$1"
   }
 
 #@cli it : eq. to 'input_text'.
@@ -27679,20 +27803,20 @@ _sierpinski3d :
 
 #@cli simplify3d: _tolerance>=0,_preserve_boundaries={ 0 | 1 },_preserve_colors={ 0 | 1 },_uv_tolerance>=0
 #@cli : Simplify selected 3D meshes by quadric-error edge collapse (Garland-Heckbert).
-#@cli : 'tolerance' is a percentage of the bounding box diagonal of each mesh, so the simplification does not depend
-#@cli : on the scale of the object. Collapses are performed (cheapest first) while the accumulated quadric error
-#@cli : of the merged vertex stays below this tolerance, i.e. while the new vertex remains close to the planes of all
-#@cli : the original triangles it replaces. This bound is conservative: the actual geometric deviation is usually smaller.
-#@cli : 'preserve_boundaries' keeps the borders of open meshes in place, 'preserve_colors' keeps the frontiers
-#@cli : between triangles of different color/opacity.
-#@cli : Triangles and quadrangles (the latter are split into 2 triangles along their shortest diagonal) having a plain
-#@cli : RGB color or a texture, and a plain opacity, are simplified. Other primitives (points, segments, spheres,
-#@cli : textured primitives with a textured opacity) are kept unchanged, as well as the vertices they use.
+#@cli : 'tolerance' is a percentage of the bounding box diagonal of each mesh, so the simplification does not depend \
+# on the scale of the object. Collapses are performed (cheapest first) while the accumulated quadric error \
+# of the merged vertex stays below this tolerance, i.e. while the new vertex remains close to the planes of all \
+# the original triangles it replaces. This bound is conservative: the actual geometric deviation is usually smaller.
+#@cli : 'preserve_boundaries' keeps the borders of open meshes in place, 'preserve_colors' keeps the frontiers \
+# between triangles of different color/opacity.
+#@cli : Triangles and quadrangles (the latter are split into 2 triangles along their shortest diagonal) having a plain \
+# RGB color or a texture, and a plain opacity, are simplified. Other primitives (points, segments, spheres, \
+# textured primitives with a textured opacity) are kept unchanged, as well as the vertices they use.
 #@cli : Duplicated vertices are merged beforehand.
-#@cli : Textured primitives are simplified without visible loss: texture seams and frontiers between different
-#@cli : textures are always preserved (as 'preserve_boundaries' does for borders), and the (u,v) coordinates are
-#@cli : extrapolated face by face when a vertex moves. An edge collapse is accepted only if the (u,v) coordinates
-#@cli : given by neighbor faces to the merged vertex stay consistent, within 'uv_tolerance' (in pixels of the texture).
+#@cli : Textured primitives are simplified without visible loss: texture seams and frontiers between different \
+# textures are always preserved (as 'preserve_boundaries' does for borders), and the (u,v) coordinates are \
+# extrapolated face by face when a vertex moves. An edge collapse is accepted only if the (u,v) coordinates \
+# given by neighbor faces to the merged vertex stay consistent, within 'uv_tolerance' (in pixels of the texture).
 #@cli : Flat textured areas are thus fully simplified, while curved areas with a varying texture mapping are kept.
 #@cli : Textures shared with a primitive that is not simplified (e.g. a textured segment) are left unchanged.
 #@cli : Output (u,v) coordinates are rounded to integers.
@@ -28412,7 +28536,8 @@ simplify3d: check "isnum(${1=0.5}) && $1>=0 && isint(${2=1}) && isint(${3=1}) &&
                 tri_uv[6*tri + 2*corner] = new_uv[2*tri];
                 tri_uv[6*tri + 2*corner + 1] = new_uv[2*tri + 1]
               ));
-              for (corner = 0, corner<3, ++corner, if (tri_vertices[3*tri + corner]==removed, tri_vertices[3*tri + corner] = kept))
+              for (corner = 0, corner<3, ++corner,
+                if (tri_vertices[3*tri + corner]==removed, tri_vertices[3*tri + corner] = kept))
             ));
           node = list_next[node]
         ));
@@ -28558,7 +28683,8 @@ simplify3d: check "isnum(${1=0.5}) && $1>=0 && isint(${2=1}) && isint(${3=1}) &&
         if (tri_alive[tri],
           for (corner = 0, corner<3, ++corner, vertex_referenced[tri_vertices[3*tri + corner]] = 1)));
       nb_out_vertices = 0;
-      for (vertex = 0, vertex<nb_vertices, ++vertex, if (vertex_alive[vertex] && (vertex_referenced[vertex] || vertex_locked[vertex]), (
+      for (vertex = 0, vertex<nb_vertices, ++vertex,
+        if (vertex_alive[vertex] && (vertex_referenced[vertex] || vertex_locked[vertex]), (
         vertex_new_id[vertex] = nb_out_vertices;
         if (vertex_version[vertex]==0, (
           i[#6,3*nb_out_vertices] = i[#2,3*vertex];
