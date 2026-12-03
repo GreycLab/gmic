@@ -64085,6 +64085,275 @@ fx_generic_halftone_preview :
     "{"$shape_angle"}"_{isin($shape,2)?2:0}\
     "{${1--2}}"
 
+#@gui Hat Monotile : fx_hat_monotile, fx_hat_monotile_preview(0)
+#@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
+# Generate an aperiodic tiling made of the 'hat' monotile.
+#@gui : "}, sep = separator()
+#@gui : Previous X-Center (%) = value(50)_0
+#@gui : Previous Y-Center (%) = value(50)_0
+#@gui : Center = point(50,50,0,0,255,0)_0
+#@gui : Rotation & Zoom = point(75,50,0,255,0,255)_0
+#@gui : note = note("<small><span color="#CC3300"><b>Colors:</b></span></small>")
+#@gui : Hat Color = ~color(240,170,110,255)
+#@gui : Reflected Hat Color = ~color(240,150,60,255)
+#@gui : Random Variation = ~float(1,0,2)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Outline:</b></span></small>")
+#@gui : Outline Thickness (%) = ~float(8,0,50)
+#@gui : Outline Color = ~color(20,20,20,255)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Rendering:</b></span></small>")
+#@gui : Anti-Aliasing = _choice(1,"None","x2","x3","x4")
+#@gui : sep = separator()
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/03</i>.</small>")
+__fx_hat_monotile :
+  pcx,pcy,cx,cy,rx,ry,r_a,g_a,b_a,a_a,r_b,g_b,b_b,a_b,variation,outline,r_o,g_o,b_o,a_o,aa=${1-21}
+
+fx_hat_monotile :
+  __$0 $*
+  foreach {
+
+    # Result image: RGBA, fully transparent at the beginning.
+    nm={n} ow,oh:=w,h
+    rm {($aa+1)*[$ow,$oh]},1,4
+    sw,sh:=w,h
+
+    # ps   : pixels per tiling unit (the hat is about 3 units wide).
+    # rcov : distance from the chosen center to the farthest corner of the image.
+    # The top-level H metatile is chosen, inside begin(), as the smallest one covering the disc of radius rcov.
+    # nbuf : upper bound of the number of visible nodes (culling is done at each level).
+    zoom:=max(0.5,norm(($rx-$cx)*w%,($ry-$cy)*h%)/(0.03*w))
+    rcov:=sqrt(max(w*$cx%,w-w*$cx%)^2+max(h*$cy%,h-h*$cy%)^2)
+    ps:=max($zoom*0.005*sqrt(w*w+h*h),$rcov/1180)
+    edge:=0.5*$ps
+    nbuf:=ceil(4*(w+12*$ps)*(h+12*$ps)/(3.4*$ps^2))+4000
+
+    # [1] = substitution tables of the metatiles H,T,P,F (levels 1 to 8), obtained from the
+    #       construction of the supertiles (hat.js): hat/metatile geometry, metatile bounding radii,
+    #       covering radii, then 22 children per level as (type, rotation index (x60deg), mirror, tx, ty).
+    # [2],[3] = ping-pong buffers of nodes (type + 2x3 matrix), [4] = polygon scratch,
+    # [5] = mask of the hat edges (1 channel, same size as [0]): 1 = background, 0 = edge pixel,
+    # [6] = single-pixel image running the whole computation once, in begin().
+    (0,0,-1,-1,0,-2,2,-2,2,-1,4,-2,5,-1,4,0,3,0,2,2,0,3,0,2,-1,2,0,1,2,0,2,3,12,0,3,12,3,4,12,4,5,5,6,7,5,7,8,12,5,\
+      8,8,9,10,8,10,11,8,11,12,6.6502,3.2913,4.0233,4.0233,11.8463,9.2959,11.9417,11.071,24.0204,11.8463,22.8527,\
+      25.4607,59.2302,24.0204,56.2944,63.1905,151.5509,59.2302,143.9104,161.9905,393.3025,151.5509,373.3168,\
+      420.661,1026.2366,393.3025,973.9198,1097.8723,2683.2871,1026.2366,2546.3226,2870.8359,0,3.7747,9.6676,\
+      25.2303,66.0233,172.8396,452.4956,1184.6473,0)
+    (5,4,1,1,1.7321,5,4,1,4,1.7321,5,2,1,2.5,2.5981,4,2,-1,2.5,0.866,6,0,1,0.5,0.866,7,0,1,1.5,0.866,7,5,1,0,\
+      1.7321,8,0,1,1.5,0.866,8,5,1,0,1.7321,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\
+      0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
+    (0,0,1,-4.5,-2.5981,0,0,1,0,-3.4641,0,4,1,0,5.1962,1,3,1,1.5,0.866,2,4,1,-2,5.1962,3,4,1,-5,1.7321,2,0,1,-3.5,\
+      -4.3301,3,0,1,1,-5.1962,2,5,1,2.5,0.866,3,2,1,4,3.4641,0,5,1,-2.5,0.866,3,5,1,-6,0,0,1,1,-2,-1.7321,2,1,1,0,\
+      -1.7321,0,2,1,5,-1.7321,3,2,1,6,0,3,5,1,-6.9438,-0.0261,0,1,1,-2.9438,-1.7582,2,1,1,-0.9438,-1.7582,0,2,1,\
+      4.0562,-1.7582,3,0,1,0.5562,-4.3562,3,2,1,5.0562,-0.0261)
+    (0,0,1,-6,-1.7321,0,0,1,4.5,-4.3301,0,4,1,1.5,6.0622,1,0,1,0,0,2,4,1,-5,8.6603,3,4,1,-12.9493,0.0356,2,0,1,-5,\
+      -8.6603,3,0,1,6.4438,-11.2322,2,5,1,10,0,3,2,1,6.5055,11.1966,0,5,1,0,0,3,5,1,-11.5055,-2.5364,0,1,1,-6.5,\
+      2.5981,2,1,1,0,0,0,2,1,6.5,-2.5981,3,2,1,11.5055,2.5364,3,5,1,-14.1528,-2.6002,0,1,1,-9.1474,2.5343,2,1,1,\
+      -2.6474,-0.0638,0,2,1,3.8526,-2.6619,3,0,1,5.7965,-9.564,3,2,1,8.8581,2.4726)
+    (0,0,1,-15.5,-4.3301,0,0,1,11.5,-11.2583,0,4,1,4,15.5885,1,0,1,0,0,2,4,1,-13,22.5167,3,4,1,-33.7684,0.2735,2,0,\
+      1,-13,-22.5167,3,0,1,16.6474,-29.3811,2,5,1,26,0,3,2,1,17.1211,29.1076,0,5,1,0,0,3,5,1,-30.1211,-6.5909,0,1,\
+      1,-17,6.9282,2,1,1,0,0,0,2,1,17,-6.9282,3,2,1,30.1211,6.5909,3,5,1,-37.12,-6.7554,0,1,1,-23.999,6.7637,2,1,1,\
+      -6.999,-0.1645,0,2,1,10.001,-7.0927,3,0,1,15.1484,-25.2154,3,2,1,23.1221,6.4264)
+    (0,0,1,-40.5,-11.2583,0,0,1,30,-29.4449,0,4,1,10.5,40.7032,1,0,1,0,0,2,4,1,-34,58.8897,3,4,1,-88.357,0.7846,2,\
+      0,1,-34,-58.8897,3,0,1,43.499,-76.9117,2,5,1,68,0,3,2,1,44.858,76.1271,0,5,1,0,0,3,5,1,-78.858,-17.2374,0,1,\
+      1,-44.5,18.1865,2,1,1,0,0,0,2,1,44.5,-18.1865,3,2,1,78.858,17.2374,3,5,1,-97.2076,-17.6671,0,1,1,-62.8496,\
+      17.7568,2,1,1,-18.3496,-0.4297,0,2,1,26.1504,-18.6162,3,0,1,39.6494,-66.0831,3,2,1,60.5084,16.8077)
+    (0,0,1,-106,-29.4449,0,0,1,78.5,-77.0763,0,4,1,27.5,106.5211,1,0,1,0,0,2,4,1,-89,154.1525,3,4,1,-231.3027,\
+      2.0805,2,0,1,-89,-154.1525,3,0,1,113.8496,-201.3542,2,5,1,178,0,3,2,1,117.4531,199.2738,0,5,1,0,0,3,5,1,\
+      -206.4531,-45.1212,0,1,1,-116.5,47.6314,2,1,1,0,0,0,2,1,116.5,-47.6314,3,2,1,206.4531,45.1212,3,5,1,\
+      -254.5029,-46.2458,0,1,1,-164.5499,46.5068,2,1,1,-48.0499,-1.1246,0,2,1,68.4501,-48.756,3,0,1,103.7998,\
+      -173.0339,3,2,1,158.4032,43.9967)
+    (0,0,1,-277.5,-77.0763,0,0,1,205.5,-201.7839,0,4,1,72,278.8602,1,0,1,0,0,2,4,1,-233,403.5678,3,4,1,-605.551,\
+      5.4567,2,0,1,-233,-403.5678,3,0,1,298.0499,-527.1509,2,5,1,466,0,3,2,1,307.5012,521.6942,0,5,1,0,0,3,5,1,\
+      -540.5012,-118.1264,0,1,1,-305,124.7077,2,1,1,0,0,0,2,1,305,-124.7077,3,2,1,540.5012,118.1264,3,5,1,\
+      -666.3011,-121.0704,0,1,1,-430.7999,121.7637,2,1,1,-125.7999,-2.944,0,2,1,179.2001,-127.6517,3,0,1,271.7499,\
+      -453.0187,3,2,1,414.7012,115.1824)
+    (0,0,1,-726.5,-201.7839,0,0,1,538,-528.2755,0,4,1,188.5,730.0594,1,0,1,0,0,2,4,1,-610,1056.551,3,4,1,\
+      -1585.3504,14.2897,2,0,1,-610,-1056.551,3,0,1,780.2999,-1380.0986,2,5,1,1220,0,3,2,1,805.0504,1365.8089,0,5,\
+      1,0,0,3,5,1,-1415.0504,-309.2579,0,1,1,-798.5,326.4916,2,1,1,0,0,0,2,1,798.5,-326.4916,3,2,1,1415.0504,\
+      309.2579,3,5,1,-1744.4004,-316.9653,0,1,1,-1127.85,318.7841,2,1,1,-329.35,-7.7074,0,2,1,469.15,-334.199,3,0,\
+      1,711.45,-1186.0221,3,2,1,1085.7005,301.5504)
+    a[-9--1] x
+    {7*$nbuf},1,1,1x2
+    32,1,1,1
+    $sw,$sh,1,1,1
+
+    1,1,1,1,"begin(
+      const W = w#0;
+      const H = h#0;
+      const ps = $ps;
+      const hw = $edge*$outline%/2;
+      const mg = hw + 1;
+
+      # Center and rotation given by the two interactive points (in % of the image size).
+      const tx = W*$cx%;
+      const ty = H*$cy%;
+      const th = atan2(H*($ry - $cy)%,W*($rx - $cx)%);
+      const ca = cos(th);
+      const sa = sin(th);
+
+      # Smallest level whose H metatile covers the whole image (covering radii at offset 91).
+      nlev = 8;
+      for (lv = 8, lv>=1, --lv, i[#1,90 + lv]*ps>=$rcov?(nlev = lv));
+
+      # Scanline filler for a convex polygon stored in the first values of image [4].
+      scan(nv,cr,cg,cb,cl) = (
+        w0 = w#0;
+        h0 = h#0;
+        wh = w0*h0;
+        ymn = inf; ymx = -inf;
+        for (ee = 0,ee<nv, ++ee,
+          yv = i[#4,2*ee + 1];
+          ymn = min(ymn,yv); ymx = max(ymx,yv)
+        );
+        for (yy = max(0,ceil(ymn)), yy<=min(h0 - 1,floor(ymx)), ++yy,
+          xl = inf; xr = -inf;
+          for (ee = 0, ee<nv, ++ee,
+            e2 = (ee + 1)%nv;
+            pxa = i[#4,2*ee]; pya = i[#4,2*ee + 1];
+            pxb = i[#4,2*e2]; pyb = i[#4,2*e2 + 1];
+            (pya<=yy && yy<pyb) || (pyb<=yy && yy<pya)?(
+              xi = pxa + (yy - pya)*(pxb - pxa)/(pyb - pya);
+              xl = min(xl,xi); xr = max(xr,xi)
+            )
+          );
+          xs = max(0,ceil(xl)); xe = min(w0 - 1,floor(xr));
+          off = yy*w0 + xs;
+          for (xx = xs, xx<=xe, ++xx,
+            i[#0,off] = cr; i[#0,off + wh] = cg; i[#0,off + 2*wh] = cb; i[#0,off + 3*wh] = cl;
+            ++off
+          )
+        )
+      );
+
+      # seg(xp,yp,xq,yq): draw a thin (1 pixel) line in the edge mask [5] (edge pixels set to 0).
+      seg(xp,yp,xq,yq) = (
+        w0 = w#0;
+        h0 = h#0;
+        ns = ceil(max(abs(xq - xp),abs(yq - yp)));
+        for (ks = 0, ks<=ns, ++ks,
+          tf = ns>0?ks/ns:0;
+          ix = round(xp + tf*(xq - xp));
+          iy = round(yp + tf*(yq - yp));
+          ix>=0 && ix<w0 && iy>=0 && iy<h0?(i[#5,iy*w0 + ix] = 0)
+        )
+      );
+
+      # Top-level node: H metatile (type 0) of level nlev, similarity tiling space -> pixels.
+      i[#2,0] = 0;
+      i[#2,1] = ps*ca; i[#2,2] = -ps*sa; i[#2,3] = tx;
+      i[#2,4] = ps*sa; i[#2,5] = ps*ca;  i[#2,6] = ty;
+      nin = 1;
+
+      # Substitution (from level nlev down to level 1, i.e. down to the hats), with culling.
+      for (lv = nlev, lv>=1, --lv,
+        nout = 0;
+        tbl = 100 + (lv - 1)*110;
+        cs = lv==1?0.5:1;
+        for (k = 0, k<nin, ++k,
+          o = 7*k; tt = i[#2,o];
+          m0 = i[#2,o + 1]; m1 = i[#2,o + 2]; m2 = i[#2,o + 3];
+          m3 = i[#2,o + 4]; m4 = i[#2,o + 5]; m5 = i[#2,o + 6];
+          if(lv==1,
+            off1 = tt==0?0:tt==1?4:tt==2?5:7;
+            nc = tt==0?4:tt==1?1:2,
+            off1 = tt==0?0:tt==1?10:tt==2?11:16;
+            nc = tt==0?10:tt==1?1:tt==2?5:6
+          );
+          for (q = 0, q<nc, ++q,
+            co = tbl + 5*(off1 + q);
+            ct = i[#1,co]; an = i[#1,co + 1]*60°; mr = i[#1,co + 2];
+            ux = i[#1,co + 3]; uy = i[#1,co + 4];
+            cc = cs*cos(an); ss = cs*sin(an);
+            mA = m0*cc + m1*ss;       mB = mr*(m1*cc - m0*ss); mC = m0*ux + m1*uy + m2;
+            mD = m3*cc + m4*ss;       mE = mr*(m4*cc - m3*ss); mF = m3*ux + m4*uy + m5;
+            rr = (lv==1?4.5826:i[#1,59 + (lv - 2)*4 + ct])*sqrt(abs(mA*mE - mB*mD));
+            if(mC + rr>=-mg && mC - rr<=W - 1 + mg && mF + rr>=-mg && mF - rr<=H - 1 + mg && nout<$nbuf,
+              ob = 7*nout;
+              i[#3,ob] = ct;
+              i[#3,ob + 1] = mA; i[#3,ob + 2] = mB; i[#3,ob + 3] = mC;
+              i[#3,ob + 4] = mD; i[#3,ob + 5] = mE; i[#3,ob + 6] = mF;
+              ++nout
+            )
+          )
+        );
+        for (u = 0, u<7*nout, ++u, i[#2,u] = i[#3,u]);
+        nin = nout
+      );
+
+      # Rendering of the nin hats. A hat is the 13-gon of hexagonal-grid vertices stored at [1][0..25]
+      # (x + y/2, y*sqrt(3)/2), filled as 11 triangles (indices at [1][26..58]).
+      for (k = 0, k<nin, ++k,
+        o = 7*k;
+        mA = i[#2,o + 1]; mB = i[#2,o + 2]; mC = i[#2,o + 3];
+        mD = i[#2,o + 4]; mE = i[#2,o + 5]; mF = i[#2,o + 6];
+        for (vv = 0, vv<13, ++vv,
+          hx = i[#1,2*vv] + 0.5*i[#1,2*vv + 1];
+          hy = 0.8660254037844386*i[#1,2*vv + 1];
+          i[#4,6 + 2*vv] = mA*hx + mB*hy + mC;
+          i[#4,7 + 2*vv] = mD*hx + mE*hy + mF
+        );
+
+        # Reflected hats are the ones whose matrix has a negative determinant.
+        refl = (mA*mE - mB*mD)<0;
+
+        # Random variation, hashed from the hat position in the tiling space.
+        hu = ((mC - tx)*ca + (mF - ty)*sa)/ps;
+        hz = (-(mC - tx)*sa + (mF - ty)*ca)/ps;
+        hv = abs(sin(round(hu*512)*12.9898 + round(hz*512)*78.233)*43758.5453);
+        hv = hv - floor(hv);
+        dl = $variation*(hv - 0.5)*160;
+        cr = min(255,max(0,if(refl,$r_b,$r_a) + dl));
+        cg = min(255,max(0,if(refl,$g_b,$g_a) + dl));
+        cb = min(255,max(0,if(refl,$b_b,$b_a) + dl));
+        cl = if(refl,$a_b,$a_a);
+
+        for (tri = 0, tri<11, ++tri,
+          for (jv = 0, jv<3, ++jv,
+            vi = i[#1,26 + 3*tri + jv];
+            i[#4,2*jv] = i[#4,6 + 2*vi];
+            i[#4,2*jv + 1] = i[#4,7 + 2*vi]
+          );
+          scan(3,cr,cg,cb,cl)
+        );
+
+        hw>0?(
+          for (vv = 0, vv<13, ++vv,
+            v2 = (vv + 1)%13;
+            seg(i[#4,6 + 2*vv],i[#4,7 + 2*vv],i[#4,6 + 2*v2],i[#4,7 + 2*v2])
+          )
+        )
+      )
+    ); 0"
+    rm[1-4,6]
+
+    # Outline rendering: the thin edge mask is dilated, then the outline color is composited
+    # ("over" operator, non-premultiplied RGBA) over the filled hats.
+    if $outline>0" && "$a_o>0
+      ==. 0 dilate. {max(1,round($edge*$outline%))}
+      100%,100%,1,3 fc. $r_o,$g_o,$b_o
+      j... .,0,0,0,0,{$a_o/255},..
+    fi
+    k[0]
+
+    # Reduction of the supersampled image. The RGB components are premultiplied by alpha
+    # before averaging (and unpremultiplied afterwards), to avoid dark fringes
+    # along the transparent areas.
+    if $aa premula r $ow,$oh,1,4,2 ipremula fi
+    => $nm
+  }
+
+fx_hat_monotile_preview :
+  __fx_hat_monotile $*
+  rx,ry+=$cx-$pcx,$cy-$pcy
+  fx_hat_monotile $pcx,$pcy,$cx,$cy,$rx,$ry,\
+    $r_a,$g_a,$b_a,$a_a,$r_b,$g_b,$b_b,$a_b,$variation,$outline,$r_o,$g_o,$b_o,$a_o,{min($aa,1)}
+  line $cx%,$cy%,$rx%,$ry%,1,0x0F0F0F0F,0,0,0,255
+  line $cx%,$cy%,$rx%,$ry%,1,0xF0F0F0F0,255,255,255,255
+  u "{"$cx"}{"$cy"}{"$cx,$cy"}{"$rx,$ry"}"\
+    "{"$r_a,$g_a,$b_a,$a_a"}{"$r_b,$g_b,$b_b,$a_b"}{"$variation"}"\
+    "{"$outline"}{"$r_o,$g_o,$b_o,$a_o"}{"$aa"}"
+
 #@gui Hearts : fx_hearts, fx_hearts(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
 # Generates a pattern of flat-colored heart shapes.
