@@ -6035,13 +6035,13 @@ output_gmz : skip ${2=auto}
   rm.
 
 #@cli output_obj : filename,_save_materials={ 0:No | 1:Yes }
-#@cli : Output selected 3D meshes as Wavefront 3D object files.
+#@cli : Output selected 3D meshes as Wavefront .obj files.
 #@cli : Set 'save_materials' to '1' to produce a corresponding material file (`.mtl`) and possibly texture files.
 #@cli : **Beware:**, the export to `.obj` files may be quite slow for large 3D objects.
 #@cli : Default value: 'save_materials=1'.
 output_obj : check "isbool(${2=1})" check3d
   s0,s1=out,
-  e[^-1] "Output 3D object$? as Wavefront 3D object file '"{/"$1"}"' (with"${s$2}" materials)."
+  e[^-1] "Output 3D object$? as .obj file '"{/"$1"}"' (with"${s$2}" materials)."
   N=$! +foreach {
     nm={n} nb_materials,nb_primitives,nb_textures,nb_tcoords=0
 
@@ -6245,6 +6245,75 @@ output_obj : check "isbool(${2=1})" check3d
     rm
   }
   is_change 0
+
+#@cli output_stl : filename.stl
+#@cli : Save selected 3D objects as binary .stl files.
+#@cli : Only triangles and quadrangles (split into 2 triangles) are saved.
+#@cli : Other primitives (points, segments, spheres), colors, opacities and textures are ignored.
+output_stl :
+  e[^-1] "Output 3D object$? as .stl file '"{/"$1"}"'."
+  if $!==1 _$0 "$1" else foreach { filename "$1",$> _$0 ${} } fi
+
+_output_stl :
+  if "w!=1 || d!=1 || s!=1 || h<8 + 3*int(i(0,6)) || crop(0,0,1,6)!='CImg3d'"
+    error[0--4] "Command 'output_stl': Selected image is not a valid 3D object."
+  fi
+  nbp:=int(i(0,7))
+  if $nbp<1
+    error[0--4] "Command 'output_stl': 3D object has no primitive."
+  fi
+
+  # Collect triangles (12 floats each: normal, 3 vertices). A quadrangle (a,b,c,d) gives (a,b,c) and (a,c,d).
+  12,{2*$nbp},1,1,0 # [1] triangles
+  nt:="
+    V = int(i(#0,0,6)); P = int(i(#0,0,7));
+    p = 8 + 3*V; nt = 0;
+    repeat (P, q,
+      np = int(i(#0,0,p));
+      if (np==3 || np==9 || np==4 || np==12,
+        ta = int(i(#0,0,p + 1)); tb = int(i(#0,0,p + 2)); tc = int(i(#0,0,p + 3));
+        td = (np==4 || np==12)?int(i(#0,0,p + 4)):0;
+        nr = (np==4 || np==12)?2:1;
+        repeat (nr, rr,
+          ja = ta; jb = (rr?tc:tb); jc = (rr?td:tc);
+          if (ja>=0 && ja<V && jb>=0 && jb<V && jc>=0 && jc<V,
+            ax = i(#0,0,8 + 3*ja); ay = i(#0,0,9 + 3*ja); az = i(#0,0,10 + 3*ja);
+            bx = i(#0,0,8 + 3*jb); by = i(#0,0,9 + 3*jb); bz = i(#0,0,10 + 3*jb);
+            cx = i(#0,0,8 + 3*jc); cy = i(#0,0,9 + 3*jc); cz = i(#0,0,10 + 3*jc);
+            ux = bx - ax; uy = by - ay; uz = bz - az;
+            wx = cx - ax; wy = cy - ay; wz = cz - az;
+            nx = uy*wz - uz*wy; ny = uz*wx - ux*wz; nz = ux*wy - uy*wx;
+            ln = sqrt(nx*nx + ny*ny + nz*nz);
+            if (ln>0, nx = nx/ln; ny = ny/ln; nz = nz/ln);
+            vec = [nx,ny,nz,ax,ay,az,bx,by,bz,cx,cy,cz];
+            repeat (12, k, i(#1,k,nt) = vec[k]);
+            ++nt;
+          )
+        )
+      );
+      p = p + np + 1
+    ); nt"
+  if $nt<1
+    error[0--4] "Command 'output_stl': 3D object contains no triangle or quadrangle, nothing to save."
+  fi
+  z[1] 0,0,11,{$nt-1}
+
+  # Encode the floats as little-endian float32 bytes: 50 bytes per triangle (48 for the floats + 2 for the attribute).
+  50,$nt,1,1,"
+    if (x>=48, 0,
+      v = i(#1,int(x/4),y); a = abs(v); sg = (v<0?2147483648:0);
+      if (a==0 || isnan(a) || isinf(a), u = 0,
+        ex = floor(log2(a));
+        ex = (2^ex>a?ex - 1:ex);
+        ex = (2^(ex + 1)<=a?ex + 1:ex);
+        u = (ex>127?sg + 2139095040:(ex<-126?sg + floor(a*2^149 + 0.5):
+                    sg + (ex + 127)*8388608 + floor((a/2^ex - 1)*8388608 + 0.5))));
+      int(u/2^(8*(x%4)))%256)"
+  rm..
+
+  # 80-byte header (zeros) + triangle count as uint32 little-endian.
+  i.. 1,84,1,1,"y>=80?int($nt/2^(8*(y - 80)))%256:0"
+  y. a[-2,-1] y o. raw:"$1",uint8 rm.
 
 #@cli ot : eq. to 'output_text'.
 ot :
