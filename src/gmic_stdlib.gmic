@@ -27777,7 +27777,7 @@ projections3d : skip "${1=50%},${2=50%},${3=50%}" check "isbool(${4=1}) && isint
 #@cli : textured/colored primitives, transparency, iterative reflections, hard/soft shadows with shadow cache,
 #@cli : and inherits defaults from 'mode3d', 'double3d', 'focale3d', 'specl3d', 'specs3d' when set to '-1').
 #@cli : 'rendering_mode' can be { 0=dots | 1=wireframe | 2=flat (unlit) | 3=flat-shaded | \
-# 4..5=smooth-shaded (Phong normals) }.
+# 4=flat-shaded with cast shadows | 5=smooth-shaded (Phong normals) with cast shadows }.
 #@cli : For 'rendering_mode' in { 0,1 }, falls back to 'object3d' (scanline rasterization).
 #@cli : 'shadow_softness' controls angular penumbra radius (0 = hard shadows, ~0.05..0.2 = soft shadows).
 #@cli : Default values: 'x=y=50%', 'z=0', 'opacity=1', 'rendering_mode=-1 (auto)', 'is_double_sided=-1 (auto)',
@@ -27858,10 +27858,10 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
       " rm.
 
       # Build primitive table (37 cols) and vertex normals.
-      if $rmode>=4 3,{2,h},1,1 else 1 fi
+      if $rmode>=5 3,{2,h},1,1 else 1 fi
       1,1,1,37
       eval "
-        const smooth_on = ($rmode>=4);
+        const smooth_on = ($rmode>=5);
         nb_prims = i[#1,1];
         off_p = off_a = 0;
 
@@ -27962,7 +27962,7 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
       else
         has_geom=1
         permute. cyzx
-        if $rmode>=4
+        if $rmode>=5
           permute[7] cyzx
           f[7] "nv = norm(I); nv>1e-12?I/nv:I"
           1,{8,h},1,1
@@ -28149,7 +28149,8 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
             const z0 = $4;
             const glob_op = $5;
             const flat_unlit = ($rmode<=2);
-            const smooth_normals = ($rmode>=4);
+            const cast_shadows = ($rmode>=4);
+            const smooth_normals = ($rmode>=5);
             const is_double_sided = $is_double_sided;
             const focale = $focale;
             const max_bounces = $9;
@@ -28379,15 +28380,15 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
 
             RGB_lit = RGB_mat;
             !flat_unlit && alpha_mat>1e-4?(
-              # BVH-accelerated hard/soft shadow rays with shadow cache.
               V_l = P_light - P_hit;
               dist_l = norm(V_l);
               L_dir = V_l / max(1e-8,dist_l);
-              O_sh = P_hit + eps*N_geom;
-              vis = 0;
-              cur_sh_samples = (bounce==0?shadow_samples:1);
+              vis = (dot(N_geom,L_dir)>0);
 
-              dot(N_geom,L_dir)>0?(
+              (cast_shadows && vis)?(
+                # BVH-accelerated hard/soft shadow rays with shadow cache.
+                O_sh = P_hit + eps*N_geom;
+                cur_sh_samples = (bounce==0?shadow_samples:1);
                 vis_acc = 0;
                 cur_occ = (bounce==0?last_occ:-1);
                 (bounce==0 && shadow_soft>0)?(
@@ -51059,7 +51060,8 @@ _fx_marquetry_render:
 
   # Compute the distance to the boundaries of the pieces: [6].
   {0,[w,h]},1,1,"l = i(#1,x,y,0,0,0,1); l!=i(#1,x + 1,y,0,0,0,1) || l!=i(#1,x,y + 1,0,0,0,1)?0:1"
-  distance. 0 b. 0.8
+  # (a single piece fills the image: no boundary, at an infinite distance)
+  if !im distance. 0 b. 0.8 else f. inf fi
 
   # Compute the wood grain (brightness modulation around 0.5): [7].
   [0],[0],1,1,"
