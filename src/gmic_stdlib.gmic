@@ -27818,7 +27818,7 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
       r[2] 3,{2,h/3},1,1,-1 permute[2] cyzx
       nb_prims={1,i(0,1)}
 
-      # 1a. Parse material table [4] and resolve shared texture references (-128,ind,0,0)
+      # Parse material table [4] and resolve shared texture references (-128,ind,0,0).
       5,$nb_prims,1,1
       1 eval "
         nb_prims = i[#1,1];
@@ -27829,19 +27829,14 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
           v==-128?(
             tw = i[#4,off_c + 1]; th = i[#4,off_c + 2]; ts = i[#4,off_c + 3];
             th>0?(
-              (tw>0 && ts>0)?(
-                i[#6,mb] = 1; i[#6,mb+1] = off_c + 4;
-                i[#6,mb+2] = tw; i[#6,mb+3] = th; i[#6,mb+4] = ts;
-              ):(
-                i[#6,mb] = 0; i[#6,mb+1] = 200; i[#6,mb+2] = 200; i[#6,mb+3] = 200;
-              );
+              (tw>0 && ts>0)?copy(i[#6,mb],[ 1,off_c + 4,tw,th,ts ]):copy(i[#6,mb],[ 0,200,200,200 ]);
               off_c += 4 + tw*th*ts;
             ):(
-              i[#6,mb] = 2; i[#6,mb+1] = tw;
+              copy(i[#6,mb],[ 2,tw ]);
               off_c += 4;
             );
           ):(
-            i[#6,mb] = 0; i[#6,mb+1] = v; i[#6,mb+2] = i[#4,off_c + 1]; i[#6,mb+3] = i[#4,off_c + 2];
+            copy(i[#6,mb],[ 0,v,i[#4,off_c + 1],i[#4,off_c + 2] ]);
             off_c += 3;
           );
         );
@@ -27855,17 +27850,12 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
               cur = i[#6,5*cur + 1];
               ++steps;
             );
-            (cur>=0 && cur<nb_prims && i[#6,5*cur]==1)?(
-              mc = 5*cur;
-              repeat (5,k,i[#6,mb + k] = i[#6,mc + k]);
-            ):(
-              i[#6,mb] = 0; i[#6,mb+1] = 200; i[#6,mb+2] = 200; i[#6,mb+3] = 200;
-            );
+            cur>=0 && cur<nb_prims && i[#6,5*cur]==1?copy(i[#6,mb],i[#6,5*cur],5):copy(i[#6,mb],[ 0,200,200,200 ]);
           );
         );
       " rm.
 
-      # 1b. Build primitive table (37 cols) and vertex normals
+      # Build primitive table (37 cols) and vertex normals.
       if $rmode>=4 3,{2,h},1,1 else 1 fi
       1,1,1,37
       eval "
@@ -27876,7 +27866,6 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
         add_vnorm(idx,V) = (
           vb = 3*idx;
           i[#7,vb] += V[0]; i[#7,vb+1] += V[1]; i[#7,vb+2] += V[2];
-          0;
         );
 
         push_tri(P0,P1,P2,i0,i1,i2,RGB,A,has_tex,uv0,uv1,uv2,off_d,tw,th,ts) = (
@@ -28071,8 +28060,7 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
               );
             );
           )" rm.
-
-        37,$nb_prims,1,1 f. "i(#0,x,i[#2,10*y + 9])" mv. 0 rm[1,3] mv. 1
+        37,$nb_prims,1,1 1,$nb_prims,1,1 f. "copy(i(#4,0,y),i(#0,0,i[#2,10*y + 9]),37); 0" rm. mv. 0 rm[1,3] mv. 1
       fi
     fi
   }
@@ -28118,15 +28106,10 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
               );
             );
           );
-          behind_all?(
-            i[0] = 1; i[1] = 1; i[2] = 0; i[3] = 0;
-          ):straddle?(
-            i[0] = 0; i[1] = 0; i[2] = w_img - 1; i[3] = h_img - 1;
-          ):(
-            i[0] = max(0,int(floor(xmin)) - 2);
-            i[1] = max(0,int(floor(ymin)) - 2);
-            i[2] = min(w_img - 1,int(ceil(xmax)) + 2);
-            i[3] = min(h_img - 1,int(ceil(ymax)) + 2);
+          copy(i[0],
+            behind_all?[ 1,1,0,0 ]:straddle?[ 0,0,w_img - 1,h_img - 1 ]:
+            [ max(0,int(floor(xmin)) - 2),max(0,int(floor(ymin)) - 2),
+              min(w_img - 1,int(ceil(xmax)) + 2),min(h_img - 1,int(ceil(ymax)) + 2) ]
           );
         );
         0"
