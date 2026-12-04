@@ -27771,42 +27771,45 @@ projections3d : skip "${1=50%},${2=50%},${3=50%}" check "isbool(${4=1}) && isint
   => [3D\ random\ pointcloud]
 
 #@cli raytrace3d : [object3d],_x[%],_y[%],_z,_opacity,_rendering_mode,_is_double_sided={ 0 | 1 },_focale>=0,\
-# _bounces>=0,0<=_reflectivity<=1,_shadow_softness>=0,_light_x,_light_y,_light_z,_specular_lightness,_specular_shininess
+# _bounces>=0,0<=_reflectivity<=1,_ior>=1,_shadow_softness>=0,_light_x,_light_y,_light_z,\
+# _specular_lightness,_specular_shininess
 #@cli : Draw specified 3D vector object on selected 2D images using a BVH-accelerated raytracer.
 #@cli : Behaves similarly to 'object3d' (supports perspective 'focale>0' and parallel 'focale=0' projections,
-#@cli : textured/colored primitives, transparency, iterative reflections, hard/soft shadows with shadow cache,
+#@cli : textured/colored primitives, transparency, Snell/Fresnel refraction, iterative reflections, hard/soft shadows \
+# with shadow cache,
 #@cli : and inherits defaults from 'mode3d', 'double3d', 'focale3d', 'specl3d', 'specs3d' when set to '-1').
 #@cli : 'rendering_mode' can be { 0=dots | 1=wireframe | 2=flat (unlit) | 3=flat-shaded | \
 # 4=flat-shaded with cast shadows | 5=smooth-shaded (Phong normals) with cast shadows }.
 #@cli : For 'rendering_mode' in { 0,1 }, falls back to 'object3d' (scanline rasterization).
+#@cli : 'ior' controls index of refraction for transparent faces (1 = no refraction, 1.5 = glass).
 #@cli : 'shadow_softness' controls angular penumbra radius (0 = hard shadows, ~0.05..0.2 = soft shadows).
 #@cli : Default values: 'x=y=50%', 'z=0', 'opacity=1', 'rendering_mode=-1 (auto)', 'is_double_sided=-1 (auto)',
-#@cli : 'focale=-1 (auto)', 'bounces=2', 'reflectivity=0.2', 'shadow_softness=0', 'light_x=0', 'light_y=0',
+#@cli : 'focale=-1 (auto)', 'bounces=2', 'reflectivity=0.2', 'ior=1', 'shadow_softness=0', 'light_x=0', 'light_y=0',
 #@cli : 'light_z=-5e8', 'specular_lightness=-1 (auto)' and 'specular_shininess=-1 (auto)'.
 #@cli : $ random3d 30 circles3d 0.2 *3d 800 c3d s3d rand.. 0,255 a y 800,800,1,3 \
-# raytrace3d. ..,50%,50%,200,1,4,0,800,1,0.4,0 rs 50%
+# raytrace3d. ..,50%,50%,200,1,4,0,800,1,0.4,1,0 rs 50%
 raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
   "(isnum(${2=50%}) || ispercentage($2)) && (isnum(${3=50%}) || ispercentage($3)) && isnum(${4=0}) && "\ # x[%],y[%],z
   "inrange(${5=1},0,1) && "\ # opacity
   "isint(${6=-1},-1,5) && "\ # rendering_mode
   "isint(${7=-1},-1,1) && "\ # is_double_sided
   "(${8=-1}==-1 || $8>=0) && "\ # focale
-  "isint(${9=2},0) && inrange(${10=0.2},0,1) && ${11=0}>=0 && "\ # bounces,reflectivity,shadow_softness
-  "isnum(${12=0}) && isnum(${13=0}) && isnum(${14=-5e8}) && "\ # light_x,light_y,light_z
-  "(${15=-1}==-1 || $15>=0) && (${16=-1}==-1 || $16>=0)" # specular_lightness, specular_shininess
+  "isint(${9=2},0) && inrange(${10=0.2},0,1) && ${11=1}>=1 && ${12=0}>=0 && "\ # bounces,reflectivity,ior,shadow_soft.
+  "isnum(${13=0}) && isnum(${14=0}) && isnum(${15=-5e8}) && "\ # light_x,light_y,light_z
+  "(${16=-1}==-1 || $16>=0) && (${17=-1}==-1 || $17>=0)" # specular_lightness, specular_shininess
   if !$!" || "$5<=0 return fi
 
   rmode:="$6!=-1?$6:(narg("$_mode3d")?$_mode3d:4)"
   is_double_sided:="$7!=-1?$7:(narg("$_double3d")?$_double3d:1)"
   focale:="$8!=-1?$8:(narg("$_focale3d")?$_focale3d:800)"
-  specl:="$15!=-1?$15:(narg("$_specl3d")?$_specl3d:0.25)"
-  specs:="$16!=-1?$16:(narg("$_specs3d")?$_specs3d:0.1)"
+  specl:="$16!=-1?$16:(narg("$_specl3d")?$_specl3d:0.25)"
+  specs:="$17!=-1?$17:(narg("$_specs3d")?$_specs3d:0.1)"
   pass$1 0 check3d. 0
 
-  if $rmode<2 j3d[0--2] [-1],${2-5},$rmode,$is_double_sided,1,$focale,${12-14},$specl,$specs rm. return fi
+  if $rmode<2 j3d[0--2] [-1],${2-5},$rmode,$is_double_sided,1,$focale,${13-15},$specl,$specs rm. return fi
   e[^-1] "Raytrace 3D object $1 on image$? at (${2-4}), with opacity $5, mode $rmode, "\
-         "double_sided $is_double_sided, focale $focale, bounces $9, reflectivity $10, shadow_softness $11, "\
-         "light (${12-14}) and specular ($specl,$specs)."
+         "double_sided $is_double_sided, focale $focale, bounces $9, reflectivity $10, ior $11, "\
+         "shadow_softness $12, light (${13-15}) and specular ($specl,$specs)."
   has_geom=0
 
   # Initialization of the primitives table (37 cols) and the BVH from 3D mesh, referencing 'colors' directly.
@@ -28119,19 +28122,24 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
 
       if $xmin<=$xmax" && "$ymin<=$ymax
         if $c_s==1
-          bg_expr="RGB_bg = [ i,i,i ];"
+          bg_expr="RGB_bg = [ i,i,i ]; bg_a = 1;"
+          bg_samp="bg_sample(bx,by) = (sv = i(#0,bx,by,0,0,1,1); [ sv,sv,sv,255 ]);"
           out_expr="hit_any?cut(mean(lerp(RGB_bg,accum_RGB + transp_rem*RGB_bg,glob_op)),0,255):i;"
         elif $c_s==2
           bg_expr="RGB_bg = [ i0,i0,i0 ]; bg_a = cut(i1/255,0,1);"
+          bg_samp="bg_sample(bx,by) = (sv = I(#0,bx,by,0,1,1); [ sv[0],sv[0],sv[0],sv[1] ]);"
           out_expr="hit_any?( src_a = cut((1 - transp_rem)*glob_op,0,1);
             out_a = src_a + bg_a*(1 - src_a);
             out_RGB = out_a>1e-6?(glob_op*accum_RGB + bg_a*(1 - src_a)*RGB_bg)/out_a:RGB_bg;
             [ cut(mean(out_RGB),0,255),cut(255*out_a,0,255) ]):I;"
         elif $c_s==3
-          bg_expr="RGB_bg = I;"
+          bg_expr="RGB_bg = I; bg_a = 1;"
+          bg_samp="bg_sample(bx,by) = (tbx = bx; tby = by;
+            [ i(#0,tbx,tby,0,0,1,1),i(#0,tbx,tby,0,1,1,1),i(#0,tbx,tby,0,2,1,1),255 ]);"
           out_expr="hit_any?cut(lerp(RGB_bg,accum_RGB + transp_rem*RGB_bg,glob_op),0,255):I;"
         else
           bg_expr="RGB_bg = [ i0,i1,i2 ]; bg_a = cut(i3/255,0,1);"
+          bg_samp="bg_sample(bx,by) = I(#0,bx,by,0,1,1);"
           out_expr="hit_any?( src_a = cut((1 - transp_rem)*glob_op,0,1);
             out_a = src_a + bg_a*(1 - src_a);
             out_RGB = out_a>1e-6?(glob_op*accum_RGB + bg_a*(1 - src_a)*RGB_bg)/out_a:RGB_bg;
@@ -28155,7 +28163,8 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
             const focale = $focale;
             const max_bounces = $9;
             const refl_coef = $10;
-            const shadow_soft = $11;
+            const ior = $11;
+            const shadow_soft = $12;
             const shadow_samples = (shadow_soft>0?cut(int(4 + 48*shadow_soft),4,16):1);
             const spec_light = $specl;
             const spec_shin = $specs;
@@ -28166,9 +28175,11 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
             scene_r = max(1,0.5*norm(bb_max - bb_min));
             eps = 1e-4*scene_r;
             z_ortho = min(-z0,bb_min[2]) - scene_r;
-            P_light = [ $12 - orig_x0,$13 - orig_y0,$14 - z0 ];
+            z_bg = bb_max[2] + 0.5*scene_r;
+            P_light = [ $13 - orig_x0,$14 - orig_y0,$15 - z0 ];
             last_occ = -1;
             bvh_st = vector64(0);
+            ray_st = vector160(0);
           );
 
           safe_inv(v) = (abs(v)<1e-12?(v<0?-1e12:1e12):1/v);
@@ -28233,7 +28244,7 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
 
           test_shadow_prim(q_idx) = (
             qb = 37*(q_idx);
-            i[#1,qb + 16]>0.05?(
+            i[#1,qb + 16]>1e-4?(
               tq = i[#1,qb];
               tq==3?(
                 P0 = [ i[#1,qb+1],i[#1,qb+2],i[#1,qb+3] ];
@@ -28246,6 +28257,18 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
               ):inf;
             ):inf;
           );
+
+          push_ray(rO,rD,rthr,rbnc,rrefl,rtr) = (
+            (rsp<16 && rthr>1e-3)?(
+              prb = 10*rsp;
+              ray_st[prb] = rO[0]; ray_st[prb+1] = rO[1]; ray_st[prb+2] = rO[2];
+              ray_st[prb+3] = rD[0]; ray_st[prb+4] = rD[1]; ray_st[prb+5] = rD[2];
+              ray_st[prb+6] = rthr; ray_st[prb+7] = rbnc; ray_st[prb+8] = rrefl; ray_st[prb+9] = rtr;
+              ++rsp;
+            );
+            0;
+          );
+          "$bg_samp"
           "$bg_expr"
 
           focale>0?(
@@ -28258,16 +28281,27 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
            );
 
           accum_RGB = [ 0,0,0 ];
-          throughput = 1;
-          transp_rem = 1;
+          transp_rem = 0;
           hit_any = 0;
+          rsp = 1;
+          ray_st[0] = O_cur[0]; ray_st[1] = O_cur[1]; ray_st[2] = O_cur[2];
+          ray_st[3] = D_cur[0]; ray_st[4] = D_cur[1]; ray_st[5] = D_cur[2];
+          ray_st[6] = 1; ray_st[7] = 0; ray_st[8] = 0; ray_st[9] = 0;
 
-          repeat (max_bounces + 1, bounce,
+          while (rsp>0,
+            --rsp;
+            rb_s = 10*rsp;
+            O_cur = [ ray_st[rb_s],ray_st[rb_s+1],ray_st[rb_s+2] ];
+            D_cur = [ ray_st[rb_s+3],ray_st[rb_s+4],ray_st[rb_s+5] ];
+            throughput = ray_st[rb_s+6];
+            bounce = ray_st[rb_s+7];
+            is_refl = ray_st[rb_s+8];
+            from_transp = ray_st[rb_s+9];
             invD = [ safe_inv(D_cur[0]),safe_inv(D_cur[1]),safe_inv(D_cur[2]) ];
             p_min = -1;
             t_min = inf;
             bsp = 0;
-            allow_back_ray = (is_double_sided || (bounce>0 && transp_rem==0));
+            allow_back_ray = (is_double_sided || (bounce>0 && (ior>1 || is_refl)));
             !isinf(intersect_aabb(O_cur,invD,0,t_min))?(bvh_st[0] = 0; bsp = 1);
 
             while (bsp>0,
@@ -28314,174 +28348,262 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
             );
 
             isinf(t_min)?(
-              bounce>0 && transp_rem==0?(
-                accum_RGB+=throughput*RGB_bg;
-              );
-              break();
-            );
-
-            hit_any = 1;
-            P_hit = O_cur + t_min*D_cur;
-            pb = 37*p_min;
-            tp = i[#1,pb];
-            tp==3?(
-              N_geom = [ i[#1,pb+10],i[#1,pb+11],i[#1,pb+12] ];
-              has_tex = i[#1,pb+26];
-              (smooth_normals || has_tex)?(
-                P0 = [ i[#1,pb+1],i[#1,pb+2],i[#1,pb+3] ];
-                E1 = [ i[#1,pb+4],i[#1,pb+5],i[#1,pb+6] ];
-                E2 = [ i[#1,pb+7],i[#1,pb+8],i[#1,pb+9] ];
-                pvec = cross(D_cur,E2);
-                det = dot(E1,pvec);
-                abs(det)>1e-12?(
-                  inv_det = 1/det;
-                  tvec = O_cur - P0;
-                  bu = cut(dot(tvec,pvec)*inv_det,0,1);
-                  bv = cut(dot(cross(tvec,E1),D_cur)*inv_det,0,1 - bu);
-                  bw = 1 - bu - bv;
+              bounce>0?(
+                (ior<=1 && from_transp)?(
+                  transp_rem+=throughput;
+                  0;
+                ):(ior>1 && from_transp && D_cur[2]>1e-4)?(
+                  focale>0?(
+                    t_bg = max(0,(z_bg - O_cur[2])/D_cur[2]);
+                    P_bg = O_cur + t_bg*D_cur;
+                    dz_bg = focale + P_bg[2] + z0;
+                    dz_bg>1e-4?(
+                      RGBA_bg = bg_sample(orig_x0 + focale*P_bg[0]/dz_bg,orig_y0 + focale*P_bg[1]/dz_bg);
+                    ):(
+                      RGBA_bg = [ RGB_bg,255*bg_a ];
+                    );
+                    0;
+                  ):(
+                    t_bg = max(scene_r,(z_bg - O_cur[2])/D_cur[2]);
+                    P_bg = O_cur + t_bg*D_cur;
+                    RGBA_bg = bg_sample(orig_x0 + P_bg[0],orig_y0 + P_bg[1]);
+                    0;
+                  );
+                  ba_r = cut(RGBA_bg[3]/255,0,1);
+                  accum_RGB+=throughput*ba_r*[ RGBA_bg[0],RGBA_bg[1],RGBA_bg[2] ];
+                  transp_rem+=throughput*(1 - ba_r);
+                  0;
                 ):(
-                  bu = 0; bv = 0; bw = 1;
+                  accum_RGB+=throughput*RGB_bg;
+                  0;
                 );
               );
-              smooth_normals?(
-                N0 = [ i[#1,pb+17],i[#1,pb+18],i[#1,pb+19] ];
-                N1 = [ i[#1,pb+20],i[#1,pb+21],i[#1,pb+22] ];
-                N2 = [ i[#1,pb+23],i[#1,pb+24],i[#1,pb+25] ];
-                N_hit = bw*N0 + bu*N1 + bv*N2;
-                nn = norm(N_hit);
-                N_hit = nn>1e-12?N_hit/nn:N_geom;
+              0;
+            ):(
+              hit_any = 1;
+              P_hit = O_cur + t_min*D_cur;
+              pb = 37*p_min;
+              tp = i[#1,pb];
+              tp==3?(
+                N_geom = [ i[#1,pb+10],i[#1,pb+11],i[#1,pb+12] ];
+                has_tex = i[#1,pb+26];
+                (smooth_normals || has_tex)?(
+                  P0 = [ i[#1,pb+1],i[#1,pb+2],i[#1,pb+3] ];
+                  E1 = [ i[#1,pb+4],i[#1,pb+5],i[#1,pb+6] ];
+                  E2 = [ i[#1,pb+7],i[#1,pb+8],i[#1,pb+9] ];
+                  pvec = cross(D_cur,E2);
+                  det = dot(E1,pvec);
+                  abs(det)>1e-12?(
+                    inv_det = 1/det;
+                    tvec = O_cur - P0;
+                    bu = cut(dot(tvec,pvec)*inv_det,0,1);
+                    bv = cut(dot(cross(tvec,E1),D_cur)*inv_det,0,1 - bu);
+                    bw = 1 - bu - bv;
+                  ):(
+                    bu = 0; bv = 0; bw = 1;
+                  );
+                );
+                smooth_normals?(
+                  N0 = [ i[#1,pb+17],i[#1,pb+18],i[#1,pb+19] ];
+                  N1 = [ i[#1,pb+20],i[#1,pb+21],i[#1,pb+22] ];
+                  N2 = [ i[#1,pb+23],i[#1,pb+24],i[#1,pb+25] ];
+                  N_hit = bw*N0 + bu*N1 + bv*N2;
+                  nn = norm(N_hit);
+                  N_hit = nn>1e-12?N_hit/nn:N_geom;
+                ):(
+                  N_hit = N_geom;
+                );
               ):(
+                has_tex = 0;
+                Pc = [ i[#1,pb+1],i[#1,pb+2],i[#1,pb+3] ];
+                N_geom = P_hit - Pc;
+                N_geom/=norm(N_geom);
                 N_hit = N_geom;
               );
-            ):(
-              has_tex = 0;
-              Pc = [ i[#1,pb+1],i[#1,pb+2],i[#1,pb+3] ];
-              N_geom = P_hit - Pc;
-              N_geom/=norm(N_geom);
-              N_hit = N_geom;
-            );
-            dot(N_geom,D_cur)>0?(N_geom = -N_geom; N_hit = -N_hit);
-            dot(N_hit,N_geom)<0?(N_hit = N_geom);
+              entering = (dot(N_geom,D_cur)<=0);
+              dot(N_geom,D_cur)>0?(N_geom = -N_geom; N_hit = -N_hit);
+              dot(N_hit,N_geom)<0?(N_hit = N_geom);
 
-            alpha_mat = i[#1,pb+16];
-            has_tex?(
-              u_tex = bw*i[#1,pb+27] + bu*i[#1,pb+29] + bv*i[#1,pb+31];
-              v_tex = bw*i[#1,pb+28] + bu*i[#1,pb+30] + bv*i[#1,pb+32];
-              off_d = i[#1,pb+33];
-              tw = i[#1,pb+34]; th = i[#1,pb+35]; ts = i[#1,pb+36];
-              RGBA_t = sample_tex(off_d,tw,th,ts,u_tex,v_tex);
-              RGB_mat = [ RGBA_t[0],RGBA_t[1],RGBA_t[2] ];
-              alpha_mat*=cut(RGBA_t[3]/255,0,1);
-              0;
-            ):(
-              RGB_mat = [ i[#1,pb+13],i[#1,pb+14],i[#1,pb+15] ];
-              0;
-            );
-
-            RGB_lit = RGB_mat;
-            !flat_unlit && alpha_mat>1e-4?(
-              V_l = P_light - P_hit;
-              dist_l = norm(V_l);
-              L_dir = V_l / max(1e-8,dist_l);
-              vis = (dot(N_geom,L_dir)>0);
-
-              (cast_shadows && vis)?(
-                # BVH-accelerated hard/soft shadow rays with shadow cache.
-                O_sh = P_hit + eps*N_geom;
-                cur_sh_samples = (bounce==0?shadow_samples:1);
-                vis_acc = 0;
-                cur_occ = (bounce==0?last_occ:-1);
-                (bounce==0 && shadow_soft>0)?(
-                  up_l = abs(L_dir[2])<0.9?[ 0,0,1 ]:[ 1,0,0 ];
-                  T_l = cross(up_l,L_dir);
-                  T_l/=max(1e-8,norm(T_l));
-                  B_l = cross(L_dir,T_l);
-                  t_ign = 0.06711056*(x + $xmin + 17*bounce) + 0.00583715*(y + $ymin + 31*bounce);
-                  t_ign-=floor(t_ign);
-                  t_ign2 = 52.9829189*t_ign;
-                  phi0 = 6.2831853*(t_ign2 - floor(t_ign2));
-                );
-
-                repeat (cur_sh_samples,sh_i,
-                  (bounce==0 && shadow_soft>0)?(
-                    r_s = sqrt((sh_i + 0.5)/cur_sh_samples);
-                    ang_s = phi0 + sh_i*2.39996323;
-                    L_j = L_dir + shadow_soft*r_s*(cos(ang_s)*T_l + sin(ang_s)*B_l);
-                    L_j/=norm(L_j);
-                  ):(
-                    L_j = L_dir;
-                  );
-
-                  dot(N_geom,L_j)>0?(
-                    in_sh = 0;
-                    (cur_occ>=0 && cur_occ!=p_min)?(
-                      test_shadow_prim(cur_occ)<dist_l?(in_sh = 1);
-                    );
-
-                    !in_sh?(
-                      invL = [ safe_inv(L_j[0]),safe_inv(L_j[1]),safe_inv(L_j[2]) ];
-                      bsp = 0;
-                      !isinf(intersect_aabb(O_sh,invL,0,dist_l))?(bvh_st[0] = 0; bsp = 1);
-
-                      while (bsp>0 && !in_sh,
-                        --bsp;
-                        nid = bvh_st[bsp];
-                        nb = 8*nid;
-                        val = i[#2,nb + 7];
-                        val>0?(
-                          start = i[#2,nb + 6];
-                          for (q = start, q<start + val, ++q,
-                            q!=cur_occ?(
-                              test_shadow_prim(q)<dist_l?(in_sh = 1; cur_occ = q; break());
-                            );
-                          );
-                        ):(
-                          lid = i[#2,nb + 6];
-                          rid = -val;
-                          lb = 8*lid; rb = 8*rid;
-                          !isinf(intersect_aabb(O_sh,invL,lb,dist_l))?(bvh_st[bsp] = lid; ++bsp);
-                          !isinf(intersect_aabb(O_sh,invL,rb,dist_l))?(bvh_st[bsp] = rid; ++bsp);
-                        );
-                      );
-                    );
-                    in_sh?(vis_acc+=1):(cur_occ = -1);
-                  ):(
-                    ++vis_acc;
-                  );
-                );
-                bounce==0?(last_occ = cur_occ);
-                vis = 1 - vis_acc/cur_sh_samples;
+              alpha_mat = i[#1,pb+16];
+              has_tex?(
+                u_tex = bw*i[#1,pb+27] + bu*i[#1,pb+29] + bv*i[#1,pb+31];
+                v_tex = bw*i[#1,pb+28] + bu*i[#1,pb+30] + bv*i[#1,pb+32];
+                off_d = i[#1,pb+33];
+                tw = i[#1,pb+34]; th = i[#1,pb+35]; ts = i[#1,pb+36];
+                RGBA_t = sample_tex(off_d,tw,th,ts,u_tex,v_tex);
+                RGB_mat = [ RGBA_t[0],RGBA_t[1],RGBA_t[2] ];
+                alpha_mat*=cut(RGBA_t[3]/255,0,1);
+                0;
+              ):(
+                RGB_mat = [ i[#1,pb+13],i[#1,pb+14],i[#1,pb+15] ];
+                0;
               );
 
-              # Blinn-Phong shading.
-              RGB_lit = 0.22*RGB_mat;
-              vis>0?(
-                diff = max(0,dot(N_hit,L_dir));
-                H_vec = L_dir - D_cur;
-                H_vec/=max(1e-8,norm(H_vec));
-                spec = max(0,dot(N_hit,H_vec))^spec_exp;
-                RGB_lit+=vis*(0.78*diff*RGB_mat + 255*spec_light*spec*[ 1,1,1 ]);
-             );
-            );
+              RGB_lit = RGB_mat;
+              !flat_unlit && alpha_mat>1e-4?(
+                V_l = P_light - P_hit;
+                dist_l = norm(V_l);
+                L_dir = V_l / max(1e-8,dist_l);
+                vis = (dot(N_geom,L_dir)>0);
 
-            # Transparency or iterative reflection.
-            alpha_mat<0.999?(
-              accum_RGB+=throughput*alpha_mat*RGB_lit;
-              throughput*=(1 - alpha_mat);
-              transp_rem = throughput;
-              O_cur = P_hit + 2*eps*D_cur;
-            ):(
-              transp_rem = 0;
-              k_r = (bounce<max_bounces)?refl_coef:0;
-              accum_RGB+=throughput*(1 - k_r)*RGB_lit;
-              k_r<=1e-4?break();
-              throughput*=k_r;
-              O_cur = P_hit + eps*N_geom;
-              D_refl = D_cur - 2*dot(D_cur,N_hit)*N_hit;
-              dot(D_refl,N_geom)<=0?(D_refl = D_cur - 2*dot(D_cur,N_geom)*N_geom);
-              D_cur = D_refl / norm(D_refl);
+                (cast_shadows && vis)?(
+                  # BVH-accelerated hard/soft shadow rays with shadow cache.
+                  O_sh = P_hit + eps*N_geom;
+                  cur_sh_samples = (bounce==0?shadow_samples:1);
+                  vis_acc = 0;
+                  cur_occ = (bounce==0?last_occ:-1);
+                  (bounce==0 && shadow_soft>0)?(
+                    up_l = abs(L_dir[2])<0.9?[ 0,0,1 ]:[ 1,0,0 ];
+                    T_l = cross(up_l,L_dir);
+                    T_l/=max(1e-8,norm(T_l));
+                    B_l = cross(L_dir,T_l);
+                    t_ign = 0.06711056*(x + $xmin + 17*bounce) + 0.00583715*(y + $ymin + 31*bounce);
+                    t_ign-=floor(t_ign);
+                    t_ign2 = 52.9829189*t_ign;
+                    phi0 = 6.2831853*(t_ign2 - floor(t_ign2));
+                  );
+
+                  repeat (cur_sh_samples,sh_i,
+                    (bounce==0 && shadow_soft>0)?(
+                      r_s = sqrt((sh_i + 0.5)/cur_sh_samples);
+                      ang_s = phi0 + sh_i*2.39996323;
+                      L_j = L_dir + shadow_soft*r_s*(cos(ang_s)*T_l + sin(ang_s)*B_l);
+                      L_j/=norm(L_j);
+                    ):(
+                      L_j = L_dir;
+                    );
+
+                    dot(N_geom,L_j)>0?(
+                      tr_sh = 1;
+                      (cur_occ>=0 && cur_occ!=p_min)?(
+                        test_shadow_prim(cur_occ)<dist_l?(
+                          aq = i[#1,37*cur_occ + 16];
+                          aq>=0.999?(tr_sh = 0):(tr_sh*=(1 - aq));
+                        );
+                      );
+
+                      tr_sh>1e-3?(
+                        invL = [ safe_inv(L_j[0]),safe_inv(L_j[1]),safe_inv(L_j[2]) ];
+                        bsp = 0;
+                        !isinf(intersect_aabb(O_sh,invL,0,dist_l))?(bvh_st[0] = 0; bsp = 1);
+
+                        while (bsp>0 && tr_sh>1e-3,
+                          --bsp;
+                          nid = bvh_st[bsp];
+                          nb = 8*nid;
+                          val = i[#2,nb + 7];
+                          val>0?(
+                            start = i[#2,nb + 6];
+                            for (q = start, q<start + val, ++q,
+                              q!=cur_occ?(
+                                test_shadow_prim(q)<dist_l?(
+                                  aq = i[#1,37*q + 16];
+                                  aq>=0.999?(tr_sh = 0; cur_occ = q; break()):(tr_sh*=(1 - aq));
+                                );
+                              );
+                            );
+                          ):(
+                            lid = i[#2,nb + 6];
+                            rid = -val;
+                            lb = 8*lid; rb = 8*rid;
+                            !isinf(intersect_aabb(O_sh,invL,lb,dist_l))?(bvh_st[bsp] = lid; ++bsp);
+                            !isinf(intersect_aabb(O_sh,invL,rb,dist_l))?(bvh_st[bsp] = rid; ++bsp);
+                          );
+                        );
+                      );
+                      vis_acc+=(1 - tr_sh);
+                      tr_sh>1e-3?(cur_occ = -1);
+                    ):(
+                      ++vis_acc;
+                    );
+                  );
+                  bounce==0?(last_occ = cur_occ);
+                  vis = 1 - vis_acc/cur_sh_samples;
+                );
+
+                # Blinn-Phong shading.
+                RGB_lit = 0.22*RGB_mat;
+                vis>0?(
+                  diff = max(0,dot(N_hit,L_dir));
+                  H_vec = L_dir - D_cur;
+                  H_vec/=max(1e-8,norm(H_vec));
+                  spec = max(0,dot(N_hit,H_vec))^spec_exp;
+                  RGB_lit+=vis*(0.78*diff*RGB_mat + 255*spec_light*spec*[ 1,1,1 ]);
+                );
+              );
+
+              # Transparency, Snell/Fresnel refraction or iterative reflection.
+              alpha_mat<0.999?(
+                ior<=1?(
+                  accum_RGB+=throughput*alpha_mat*RGB_lit;
+                  w_next = throughput*(1 - alpha_mat);
+                  bounce<max_bounces?(
+                    O_next = P_hit + 2*eps*D_cur;
+                    push_ray(O_next,D_cur,w_next,bounce + 1,0,1);
+                  ):(
+                    transp_rem+=w_next;
+                  );
+                  0;
+                ):(
+                  cos_i = cut(-dot(D_cur,N_hit),0,1);
+                  eta = entering?(1/ior):ior;
+                  r0 = (1 - ior)/(1 + ior);
+                  r0 = r0*r0;
+                  F = r0 + (1 - r0)*((1 - cos_i)^5);
+                  k_snell = 1 - eta*eta*(1 - cos_i*cos_i);
+                  k_snell<0?(F = 1);
+                  accum_RGB+=throughput*(1 - F)*alpha_mat*RGB_lit;
+
+                  bounce<max_bounces?(
+                    w_r = throughput*F;
+                    w_t = (k_snell>=0)?throughput*(1 - F)*(1 - alpha_mat):0;
+                    O_r = P_hit + eps*N_geom;
+                    D_r = D_cur - 2*dot(D_cur,N_hit)*N_hit;
+                    dot(D_r,N_geom)<=0?(D_r = D_cur - 2*dot(D_cur,N_geom)*N_geom);
+                    D_r/=norm(D_r);
+
+                    w_t>1e-3?(
+                      O_t = P_hit - eps*N_geom;
+                      D_t = eta*D_cur + (eta*cos_i - sqrt(k_snell))*N_hit;
+                      dot(D_t,N_geom)>=0?(
+                        cos_g = cut(-dot(D_cur,N_geom),0,1);
+                        kg = 1 - eta*eta*(1 - cos_g*cos_g);
+                        D_t = kg>=0?(eta*D_cur + (eta*cos_g - sqrt(kg))*N_geom):D_cur;
+                      );
+                      D_t/=norm(D_t);
+                      w_r>=w_t?(
+                        push_ray(O_t,D_t,w_t,bounce + 1,1,1);
+                        push_ray(O_r,D_r,w_r,bounce + 1,1,0);
+                      ):(
+                        push_ray(O_r,D_r,w_r,bounce + 1,1,0);
+                        push_ray(O_t,D_t,w_t,bounce + 1,1,1);
+                      );
+                      0;
+                    ):(
+                      push_ray(O_r,D_r,w_r,bounce + 1,1,0);
+                      0;
+                    );
+                  ):(
+                    accum_RGB+=throughput*(1 - alpha_mat)*bg_a*RGB_bg;
+                    transp_rem+=throughput*(1 - alpha_mat)*(1 - bg_a);
+                    0;
+                  );
+                );
+                0;
+              ):(
+                k_r = (bounce<max_bounces)?refl_coef:0;
+                accum_RGB+=throughput*(1 - k_r)*RGB_lit;
+                k_r>1e-4?(
+                  O_r = P_hit + eps*N_geom;
+                  D_r = D_cur - 2*dot(D_cur,N_hit)*N_hit;
+                  dot(D_r,N_geom)<=0?(D_r = D_cur - 2*dot(D_cur,N_geom)*N_geom);
+                  D_r/=norm(D_r);
+                  push_ray(O_r,D_r,throughput*k_r,bounce + 1,1,0);
+                );
+                0;
+              );
+              0;
             );
-            throughput<=1e-3?break();
           );
 
           "$out_expr"
