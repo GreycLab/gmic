@@ -27773,31 +27773,45 @@ projections3d : skip "${1=50%},${2=50%},${3=50%}" check "isbool(${4=1}) && isint
 #@cli raytrace3d : [object3d],_x[%],_y[%],_z,_opacity,_rendering_mode,_is_double_sided={ 0 | 1 },_focale>=0,\
 # _bounces>=0,0<=_reflectivity<=1,_shadow_softness>=0,_light_x,_light_y,_light_z,_specular_lightness,_specular_shininess
 #@cli : Draw specified 3D vector object on selected 2D images using a BVH-accelerated raytracer.
-#@cli : Behaves similarly to ''object3d'' (supports perspective 'focale>0' and parallel 'focale=0' projections,
+#@cli : Behaves similarly to 'object3d' (supports perspective 'focale>0' and parallel 'focale=0' projections,
 #@cli : textured/colored primitives, transparency, iterative reflections, hard/soft shadows with shadow cache,
-#@cli : and inherits defaults from 'mode3d', 'double3d', 'focale3d', 'specl3d', 'specs3d').
+#@cli : and inherits defaults from 'mode3d', 'double3d', 'focale3d', 'specl3d', 'specs3d' when set to '-1').
 #@cli : 'rendering_mode' can be { 0=dots | 1=wireframe | 2=flat (unlit) | 3=flat-shaded | \
 # 4..5=smooth-shaded (Phong normals) }.
 #@cli : For 'rendering_mode' in { 0,1 }, falls back to 'object3d' (scanline rasterization).
 #@cli : 'shadow_softness' controls angular penumbra radius (0 = hard shadows, ~0.05..0.2 = soft shadows).
-#@cli : Default values: 'x=y=50%', 'z=0', 'opacity=1', 'rendering_mode=(auto)', 'is_double_sided=(auto)',
-#@cli : 'focale=(auto)', 'bounces=2', 'reflectivity=0.2', 'shadow_softness=0', 'light_x=(auto)',
-#@cli : 'light_y=(auto)', 'light_z=(auto)', 'specular_lightness=(auto)' and 'specular_shininess=(auto)'.
+#@cli : Default values: 'x=y=50%', 'z=0', 'opacity=1', 'rendering_mode=-1 (auto)', 'is_double_sided=-1 (auto)',
+#@cli : 'focale=-1 (auto)', 'bounces=2', 'reflectivity=0.2', 'shadow_softness=0', 'light_x=0', 'light_y=0',
+#@cli : 'light_z=-5e8', 'specular_lightness=-1 (auto)' and 'specular_shininess=-1 (auto)'.
 raytrace3d : check ${"is_image_arg $1"}" && "\
   "(isnum(${2=50%}) || ispercentage($2)) && (isnum(${3=50%}) || ispercentage($3)) && "\
   "isnum(${4=0}) && isnum(${5=1}) && $5>=0 && $5<=1 && "\
-  "isint(${6=${_mode3d=4}}) && $6>=0 && $6<=5 && "\
-  "isbool(${7=${_double3d=0}}) && isnum(${8=${_focale3d=700}}) && $8>=0 && "\
+  "isint(${6=-1}) && $6>=-1 && $6<=5 && "\
+  "isint(${7=-1}) && $7>=-1 && $7<=1 && "\
+  "isnum(${8=-1}) && ($8==-1 || $8>=0) && "\
   "isint(${9=2}) && $9>=0 && isnum(${10=0.2}) && $10>=0 && $10<=1 && "\
   "isnum(${11=0}) && $11>=0 && "\
-  "isnum(${12=${_light3d_x=0}}) && isnum(${13=${_light3d_y=0}}) && isnum(${14=${_light3d_z=-5e8}}) && "\
-  "isnum(${15=${_specl3d=0.25}}) && $15>=0 && isnum(${16=${_specs3d=0.1}}) && $16>=0"
+  "isnum(${12=0}) && isnum(${13=0}) && isnum(${14=-5e8}) && "\
+  "isnum(${15=-1}) && ($15==-1 || $15>=0) && "\
+  "isnum(${16=-1}) && ($16==-1 || $16>=0)"
   if !$!" || "$5<=0 return fi
+
+  rmode=$6
+  if $rmode==-1 if narg($_mode3d) rmode=$_mode3d else rmode=4 fi fi
+  is_double_sided=$7
+  if $is_double_sided==-1 if narg($_double3d) is_double_sided=$_double3d else is_double_sided=0 fi fi
+  focale=$8
+  if $focale==-1 if narg($_focale3d) focale=$_focale3d else focale=700 fi fi
+  specl=$15
+  if $specl==-1 if narg($_specl3d) specl=$_specl3d else specl=0.25 fi fi
+  specs=$16
+  if $specs==-1 if narg($_specs3d) specs=$_specs3d else specs=0.1 fi fi
+
   pass$1 0 check3d. 0
-  if $6<2 j3d[0--2] [-1],${2-7},1,$8,${12-16} rm. return fi
-  e[^-1] "Raytrace 3D object $1 on image$? at ($2,$3,$4), with opacity $5, mode $6, "\
-         "double_sided $7, focale $8, bounces $9, reflectivity $10, shadow_softness $11, "\
-         "light ($12,$13,$14) and specular ($15,$16)."
+  if $rmode<2 j3d[0--2] [-1],${2-5},$rmode,$is_double_sided,1,$focale,${12-14},$specl,$specs rm. return fi
+  e[^-1] "Raytrace 3D object $1 on image$? at ($2,$3,$4), with opacity $5, mode $rmode, "\
+         "double_sided $is_double_sided, focale $focale, bounces $9, reflectivity $10, shadow_softness $11, "\
+         "light ($12,$13,$14) and specular ($specl,$specs)."
   has_geom=0
 
   # Initialization of the primitives table (37 cols) and the BVH from 3D mesh, referencing 'colors' directly.
@@ -27859,10 +27873,10 @@ raytrace3d : check ${"is_image_arg $1"}" && "\
       " rm.
 
       # 1b. Build primitive table (37 cols) and vertex normals
-      if $6>=4 3,{2,h},1,1 else 1 fi
+      if $rmode>=4 3,{2,h},1,1 else 1 fi
       1,1,1,37
       eval "
-        const smooth_on = ($6>=4);
+        const smooth_on = ($rmode>=4);
         nb_prims = i[#1,1];
         off_p = off_a = 0;
 
@@ -27964,7 +27978,7 @@ raytrace3d : check ${"is_image_arg $1"}" && "\
       else
         has_geom=1
         permute. cyzx
-        if $6>=4
+        if $rmode>=4
           permute[7] cyzx
           f[7] "nv = norm(I); nv>1e-12?I/nv:I"
           1,{8,h},1,1
@@ -28085,7 +28099,7 @@ raytrace3d : check ${"is_image_arg $1"}" && "\
           x0 = ispercentage($2)?w_img*$2:$2;
           y0 = ispercentage($3)?h_img*$3:$3;
           z0 = $4;
-          foc = $8;
+          const foc = $focale;
           b0 = [ i[#2,0],i[#2,1],i[#2,2] ];
           b1 = [ i[#2,3],i[#2,4],i[#2,5] ];
           foc<=0?(
@@ -28146,8 +28160,8 @@ raytrace3d : check ${"is_image_arg $1"}" && "\
             [ cut(out_RGB,0,255),cut(255*out_a,0,255) ]):I;"
         fi
 
-        w_orig,h_orig={0,[w,h]}
-        +z[$target] $xmin,$ymin,$xmax,$ymax
+        w_orig={0,w} h_orig={0,h}
+        +crop[$target] $xmin,$ymin,$xmax,$ymax
         f. "
           begin(
             const orig_x0 = ispercentage($2)?$w_orig*$2:$2;
@@ -28156,16 +28170,16 @@ raytrace3d : check ${"is_image_arg $1"}" && "\
             const y0 = orig_y0 - $ymin;
             const z0 = $4;
             const glob_op = $5;
-            const flat_unlit = ($6<=2);
-            const smooth_normals = ($6>=4);
-            const double_sided = $7;
-            const focale = $8;
+            const flat_unlit = ($rmode<=2);
+            const smooth_normals = ($rmode>=4);
+            const is_double_sided = $is_double_sided;
+            const focale = $focale;
             const max_bounces = $9;
             const refl_coef = $10;
             const shadow_soft = $11;
             const shadow_samples = (shadow_soft>0?cut(int(4 + 48*shadow_soft),4,16):1);
-            const spec_light = $15;
-            const spec_shin = $16;
+            const spec_light = $specl;
+            const spec_shin = $specs;
             const spec_exp = 4 + 40*spec_shin;
 
             bb_min = [ i[#2,0],i[#2,1],i[#2,2] ];
@@ -28274,7 +28288,7 @@ raytrace3d : check ${"is_image_arg $1"}" && "\
             p_min = -1;
             t_min = inf;
             bsp = 0;
-            allow_back_ray = (double_sided || (bounce>0 && transp_rem==0));
+            allow_back_ray = (is_double_sided || (bounce>0 && transp_rem==0));
             !isinf(intersect_aabb(O_cur,invD,0,t_min))?(bvh_st[0] = 0; bsp = 1);
 
             while (bsp>0,
