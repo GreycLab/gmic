@@ -14890,7 +14890,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                       ich/100,(ich/10)%10,ich%10,
                       filename0,
                       _gmic_selection.data());
-                g_list.load_yuv(filename,(unsigned int)dx,(unsigned int)dy,ch);
+                g_list.load_yuv(filename,(unsigned int)dx,(unsigned int)dy,ich);
               }
               if (g_list) {
                 _filename0.move_to(g_list_c);
