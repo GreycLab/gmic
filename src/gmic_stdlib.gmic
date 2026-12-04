@@ -27783,17 +27783,15 @@ projections3d : skip "${1=50%},${2=50%},${3=50%}" check "isbool(${4=1}) && isint
 #@cli : Default values: 'x=y=50%', 'z=0', 'opacity=1', 'rendering_mode=-1 (auto)', 'is_double_sided=-1 (auto)',
 #@cli : 'focale=-1 (auto)', 'bounces=2', 'reflectivity=0.2', 'shadow_softness=0', 'light_x=0', 'light_y=0',
 #@cli : 'light_z=-5e8', 'specular_lightness=-1 (auto)' and 'specular_shininess=-1 (auto)'.
-raytrace3d : check ${"is_image_arg $1"}" && "\
-  "(isnum(${2=50%}) || ispercentage($2)) && (isnum(${3=50%}) || ispercentage($3)) && "\
-  "isnum(${4=0}) && isnum(${5=1}) && $5>=0 && $5<=1 && "\
-  "isint(${6=-1}) && $6>=-1 && $6<=5 && "\
-  "isint(${7=-1}) && $7>=-1 && $7<=1 && "\
-  "isnum(${8=-1}) && ($8==-1 || $8>=0) && "\
-  "isint(${9=2}) && $9>=0 && isnum(${10=0.2}) && $10>=0 && $10<=1 && "\
-  "isnum(${11=0}) && $11>=0 && "\
-  "isnum(${12=0}) && isnum(${13=0}) && isnum(${14=-5e8}) && "\
-  "isnum(${15=-1}) && ($15==-1 || $15>=0) && "\
-  "isnum(${16=-1}) && ($16==-1 || $16>=0)"
+raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
+  "(isnum(${2=50%}) || ispercentage($2)) && (isnum(${3=50%}) || ispercentage($3)) && isnum(${4=0}) && "\ # x[%],y[%],z
+  "inrange(${5=1},0,1) && "\ # opacity
+  "isint(${6=-1},-1,5) && "\ # rendering_mode
+  "isint(${7=-1},-1,1) && "\ # is_double_sided
+  "(${8=-1}==-1 || $8>=0) && "\ # focale
+  "isint(${9=2},0) && inrange(${10=0.2},0,1) && ${11=0}>=0 && "\ # bounces,reflectivity,shadow_softness
+  "isnum(${12=0}) && isnum(${13=0}) && isnum(${14=-5e8}) && "\ # light_x,light_y,light_z
+  "(${15=-1}==-1 || $15>=0) && (${16=-1}==-1 || $16>=0)" # specular_lightness, specular_shininess
   if !$!" || "$5<=0 return fi
 
   rmode:="$6!=-1?$6:(narg("$_mode3d")?$_mode3d:4)"
