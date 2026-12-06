@@ -706,12 +706,17 @@ running the whole file without a command argument."
 ;;;; Keymap
 
 (defun gmic-indent-for-tab (&optional arg)
-  "Indent current line (or active region) and move point to end of line."
+  "Indent current line (or active region), keeping point at its relative position."
   (interactive "P")
-  (let ((region-p (use-region-p)))
-    (indent-for-tab-command arg)
-    (unless region-p
-      (end-of-line))))
+  (if (use-region-p)
+      (indent-for-tab-command arg)
+    (let ((in-indent-p (<= (current-column) (current-indentation)))
+          (offset-from-eol (- (line-end-position) (point))))
+      (indent-for-tab-command arg)
+      (if in-indent-p
+          (back-to-indentation)
+        (goto-char (max (save-excursion (back-to-indentation) (point))
+                        (- (line-end-position) offset-from-eol)))))))
 
 (defvar gmic-mode-map
   (let ((map (make-sparse-keymap)))
