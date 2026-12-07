@@ -27809,7 +27809,7 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
   if $rmode<2 j3d[0--2] [-1],${2-5},$rmode,$is_double_sided,1,$focale,${13-15},$specl,$specs rm. return fi
   e[^-1] "Raytrace 3D object $1 on image$? at (${2-4}), with opacity $5, mode "$rmode", "\
          "double_sided "$is_double_sided", focale "$focale", bounces $9, reflectivity $10, ior $11, "\
-         "shadow_softness $12, light (${13-15}) and specular ("{_$specl},{_$specs}")."
+         "shadow_softness $12, light (${13-15}) and specular ("{_[$specl,$specs]}")."
   has_geom=0
 
   # Initialization of the primitives table (37 cols) and the BVH from 3D mesh, referencing 'colors' directly.
@@ -27870,7 +27870,12 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
 
         add_vnorm(idx,V) = (
           vb = 3*idx;
-          i[#7,vb]+=V[0]; i[#7,vb+1]+=V[1]; i[#7,vb+2]+=V[2];
+          tv = V;
+          $is_double_sided?(
+            cur_vn = [ i[#7,vb],i[#7,vb+1],i[#7,vb+2] ];
+            dot(cur_vn,tv)<0?(tv = -tv);
+          );
+          i[#7,vb]+=tv[0]; i[#7,vb+1]+=tv[1]; i[#7,vb+2]+=tv[2];
         );
 
         push_tri(P0,P1,P2,i0,i1,i2,RGB,A,has_tex,uv0,uv1,uv2,off_d,tw,th,ts) = (
@@ -28179,7 +28184,7 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
             P_light = [ $13 - orig_x0,$14 - orig_y0,$15 - z0 ];
             last_occ = -1;
             bvh_st = vector64(0);
-            ray_st = vector160(0);
+            ray_st = vector176(0);
           );
 
           safe_inv(v) = (abs(v)<1e-12?(v<0?-1e12:1e12):1/v);
@@ -28258,12 +28263,13 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
             ):inf;
           );
 
-          push_ray(rO,rD,rthr,rbnc,rrefl,rtr) = (
+          push_ray(rO,rD,rthr,rbnc,rrefl,rtr,rins) = (
             (rsp<16 && rthr>1e-3)?(
-              prb = 10*rsp;
+              prb = 11*rsp;
               ray_st[prb] = rO[0]; ray_st[prb+1] = rO[1]; ray_st[prb+2] = rO[2];
               ray_st[prb+3] = rD[0]; ray_st[prb+4] = rD[1]; ray_st[prb+5] = rD[2];
-              ray_st[prb+6] = rthr; ray_st[prb+7] = rbnc; ray_st[prb+8] = rrefl; ray_st[prb+9] = rtr;
+              ray_st[prb+6] = rthr; ray_st[prb+7] = rbnc; ray_st[prb+8] = rrefl;
+              ray_st[prb+9] = rtr; ray_st[prb+10] = rins;
               ++rsp;
             );
             0;
@@ -28286,17 +28292,18 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
           rsp = 1;
           ray_st[0] = O_cur[0]; ray_st[1] = O_cur[1]; ray_st[2] = O_cur[2];
           ray_st[3] = D_cur[0]; ray_st[4] = D_cur[1]; ray_st[5] = D_cur[2];
-          ray_st[6] = 1; ray_st[7] = 0; ray_st[8] = 0; ray_st[9] = 0;
+          ray_st[6] = 1; ray_st[7] = 0; ray_st[8] = 0; ray_st[9] = 0; ray_st[10] = 0;
 
           while (rsp>0,
             --rsp;
-            rb_s = 10*rsp;
+            rb_s = 11*rsp;
             O_cur = [ ray_st[rb_s],ray_st[rb_s+1],ray_st[rb_s+2] ];
             D_cur = [ ray_st[rb_s+3],ray_st[rb_s+4],ray_st[rb_s+5] ];
             throughput = ray_st[rb_s+6];
             bounce = ray_st[rb_s+7];
             is_refl = ray_st[rb_s+8];
             from_transp = ray_st[rb_s+9];
+            inside = ray_st[rb_s+10];
             invD = [ safe_inv(D_cur[0]),safe_inv(D_cur[1]),safe_inv(D_cur[2]) ];
             p_min = -1;
             t_min = inf;
@@ -28374,7 +28381,8 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
                   transp_rem+=throughput*(1 - ba_r);
                   0;
                 ):(
-                  accum_RGB+=throughput*RGB_bg;
+                  accum_RGB+=throughput*bg_a*RGB_bg;
+                  transp_rem+=throughput*(1 - bg_a);
                   0;
                 );
               );
@@ -28420,7 +28428,7 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
                 N_geom/=norm(N_geom);
                 N_hit = N_geom;
               );
-              entering = (dot(N_geom,D_cur)<=0);
+              entering = !inside;
               dot(N_geom,D_cur)>0?(N_geom = -N_geom; N_hit = -N_hit);
               dot(N_hit,N_geom)<0?(N_hit = N_geom);
 
@@ -28539,7 +28547,7 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
                   w_next = throughput*(1 - alpha_mat);
                   bounce<max_bounces?(
                     O_next = P_hit + 2*eps*D_cur;
-                    push_ray(O_next,D_cur,w_next,bounce + 1,0,1);
+                    push_ray(O_next,D_cur,w_next,bounce + 1,0,1,inside);
                   ):(
                     transp_rem+=w_next;
                   );
@@ -28572,15 +28580,15 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
                       );
                       D_t/=norm(D_t);
                       w_r>=w_t?(
-                        push_ray(O_t,D_t,w_t,bounce + 1,1,1);
-                        push_ray(O_r,D_r,w_r,bounce + 1,1,0);
+                        push_ray(O_t,D_t,w_t,bounce + 1,1,1,!inside);
+                        push_ray(O_r,D_r,w_r,bounce + 1,1,0,inside);
                       ):(
-                        push_ray(O_r,D_r,w_r,bounce + 1,1,0);
-                        push_ray(O_t,D_t,w_t,bounce + 1,1,1);
+                        push_ray(O_r,D_r,w_r,bounce + 1,1,0,inside);
+                        push_ray(O_t,D_t,w_t,bounce + 1,1,1,!inside);
                       );
                       0;
                     ):(
-                      push_ray(O_r,D_r,w_r,bounce + 1,1,0);
+                      push_ray(O_r,D_r,w_r,bounce + 1,1,0,inside);
                       0;
                     );
                   ):(
@@ -28598,7 +28606,7 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
                   D_r = D_cur - 2*dot(D_cur,N_hit)*N_hit;
                   dot(D_r,N_geom)<=0?(D_r = D_cur - 2*dot(D_cur,N_geom)*N_geom);
                   D_r/=norm(D_r);
-                  push_ray(O_r,D_r,throughput*k_r,bounce + 1,1,0);
+                  push_ray(O_r,D_r,throughput*k_r,bounce + 1,1,0,inside);
                 );
                 0;
               );
@@ -28615,6 +28623,7 @@ raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
     }
   }
   rm[-3--1]
+
 
 #@cli rv3d : eq. to 'reverse3d'.
 rv3d :
