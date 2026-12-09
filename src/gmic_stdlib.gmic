@@ -5992,8 +5992,8 @@ output_flo :
 #@cli : - '_fps': frame rate in frames per second. If 0 and several images are selected, each image is saved as an \
 # independent numbered GIF file (default: 0).
 #@cli : - '_nb_loops': 0 for infinite loop, 1 to play once, >1 for exact count (default: 0).
-#@cli : - '_dithering': Floyd-Steinberg dithering strength in [0,1] (default: 0).
-#@cli : - '_frame_diff': crop and mask unchanged pixels across frames using transparency (default: 1).
+#@cli : - '_dithering': dithering strength in [0,1] (8x8 Bayer for animations with 'is_frame_diff', Floyd-Steinberg otherwise; default: 1).
+#@cli : - '_is_frame_diff': crop and mask unchanged pixels across frames using transparency (default: 1).
 #@cli : - '_max_colors': maximum palette size in [2,256] (default: 256).
 #@cli : Default values: 'fps=0', 'nb_loops=0', 'dithering=1', 'is_frame_diff=1' and 'max_colors=256'.
 output_gif : check "isnum(${2=0}) && $2>=0 && "\ # fps
@@ -6054,15 +6054,30 @@ output_gif : check "isnum(${2=0}) && $2>=0 && "\ # fps
       +r[pal_opq] 256,1,1,3,0 => pal_full
 
       # Quantize and index each frame (0..nb_opaque-1, and 255 for transparent pixels).
+      # Use 8x8 Bayer ordered dithering for animations with frame_diff enabled, Floyd-Steinberg otherwise.
+      use_bayer:=$N>1" && "$is_frame_diff
+      if $dithering" && "$use_bayer spread:=$dithering*200/($nb_opaque^(1/3)) fi
       repeat $N {
         if $has_alpha
           +channels[$>] 3 lt. 128
           channels[$>] 0,2
-          index[$>] [pal_opq],$dithering,0
+        fi
+        if $dithering
+          if $use_bayer
+            f[$>] "
+              u = x&7; v = y&7; q = xor(u,v);
+              b = ((q&1)<<5)|((v&1)<<4)|((q&2)<<2)|((v&2)<<1)|((q&4)>>1)|((v&4)>>2);
+              cut(I + $spread*((b + 0.5)/64 - 0.5),0,255)"
+            index[$>] [pal_opq],0,0
+          else
+            index[$>] [pal_opq],$dithering,0
+          fi
+        else
+          index[$>] [pal_opq],0,0
+        fi
+        if $has_alpha
           f[$>] "i#-1?255:i"
           rm.
-        else
-          index[$>] [pal_opq],$dithering,0
         fi
       }
       rm[pal_opq]
