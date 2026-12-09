@@ -11,10 +11,10 @@ $debug_ips        = ['127.0.0.1', '::1'];   // only these IPs may use ?debug=1
 
 // External files: alias => URL (whitelist; a raw URL is never accepted from the query)
 $external_files = [
-    'fedora45-stable' => 'https://dda.greyc.fr/registry/file/3/fedora-45/4.0.7/gmic-4.0.7-1.fc45.x86_64.rpm',
-    'fedora45-dev'    => 'https://dda.greyc.fr/registry/file/3/fedora-45/4.0.8_pre/gmic_fedora45_x86_64.rpm',
-    'fedora44-stable' => 'https://dda.greyc.fr/registry/file/3/fedora-44/4.0.7/gmic-4.0.7-1.fc44.x86_64.rpm',
-    'fedora44-dev'    => 'https://dda.greyc.fr/registry/file/3/fedora-44/4.0.8_pre/gmic_fedora44_x86_64.rpm',
+    'fedora45-stable' => 'https://dda.greyc.fr/registry/file/3/fedora-45/4.1.1/gmic-4.1.1-1.fc45.x86_64.rpm',
+    'fedora45-dev'    => 'https://dda.greyc.fr/registry/file/3/fedora-45/4.1.1_pre/gmic_fedora45_x86_64.rpm',
+    'fedora44-stable' => 'https://dda.greyc.fr/registry/file/3/fedora-44/4.1.1/gmic-4.1.1-1.fc44.x86_64.rpm',
+    'fedora44-dev'    => 'https://dda.greyc.fr/registry/file/3/fedora-44/4.1.1_pre/gmic_fedora44_x86_64.rpm',
 ];
 
 ini_set('display_errors', '0');
@@ -117,22 +117,7 @@ if ($ext !== '') {
     if (!is_string($rel) || $rel === '') fail(404);   // also rejects ?file[]=... (array)
     if ($debug) dbg("Requested: $rel");
 
-    // Restrict downloadable version to latest stable.
-    $latest_version = '4.0.7'; // fallback number
-    $html_file = __DIR__ . '/download.html';
-    if (is_file($html_file)) {
-        $html_content = file_get_contents($html_file);
-        // Look for the link to the source tar.gz file (e.g. "gmic_4.0.7.tar.gz")
-        if ($html_content !== false && preg_match('/gmic_(\d+\.\d+\.\d+)\.tar\.gz/', $html_content, $m)) {
-            $latest_version = $m[1];
-        }
-    }
-    // Look for a pattern like 'A.B.C' (digits) in the requested filename.
-    if (preg_match('/(\d+\.\d+\.\d+)/', $rel, $m) && $m[1] !== $latest_version) {
-        fail(410, 'Access denied.');   // 410 = Gone
-    }
-
-    // Validate file path to prevent directory traversal
+    // Validate file path to prevent directory traversal and exposure of internal files
     $base   = realpath(__DIR__ . '/files');
     $target = ($base !== false) ? realpath($base . '/' . $rel) : false;
     if (
@@ -145,7 +130,16 @@ if ($ext !== '') {
     }
 
     // Canonical stats key (independent of how the URL was written)
-    $key = str_replace(DIRECTORY_SEPARATOR, '/', substr($target, strlen($base) + 1));
+    $key   = str_replace(DIRECTORY_SEPARATOR, '/', substr($target, strlen($base) + 1));
+    $bname = basename($target);
+    if (
+        preg_match('#(^|/)\.#', $key) ||        // block dotfiles (.htaccess, etc.)
+        strpos($bname, 'rate_limit.') === 0 ||  // block rate-limit files
+        strpos($bname, 'tmp_') === 0            // block atomic-write temp files
+    ) {
+        if ($debug) dbg('Internal file blocked.');
+        fail(404);
+    }
 }
 
 if ($debug) {
@@ -186,7 +180,7 @@ if ($method === 'GET') {
     // $allowed === null: lock/read failure -> let the request through (fail-open)
     if ($allowed === false) {
         header('Retry-After: ' . $rl_time_window);
-        fail(429, "Access denied.");   // 429 = Too Many Requests
+        fail(429, 'Access denied.');   // 429 = Too Many Requests
     }
 
     // Download statistics

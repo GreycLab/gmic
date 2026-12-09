@@ -10078,44 +10078,6 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                                            "Command 'output': File '%s', invalid "
                                            "specified pixel type '%s'.",
                                            _filename.data(),stype);
-
-          } else if (!std::strcmp(uext,"gif")) {
-
-            // GIF file.
-            float fps = 0, _nb_loops = 0;
-            g_list.assign(selection.height());
-            cimg_forY(selection,l) if (!gmic_check_shared_image(images[selection(l)]))
-              CImg<unsigned int>::vector(selection(l)).move_to(empty_indices);
-            if (empty_indices && is_verbose) {
-              selection2string(empty_indices>'y',1,eselec);
-              warn(0,"Command 'output': Image%s %s empty.",
-                   eselec.data(),empty_indices.size()>1?"are":"is");
-            }
-            cimg_forY(selection,l)
-              g_list[l].assign(images[selection[l]],true);
-            if (g_list.size()>1 && cimg_sscanf(options,"%f,%f",&fps,&_nb_loops)>=1 && fps>0) {
-              // Save animated .gif file.
-              const unsigned int nb_loops = _nb_loops>0?(unsigned int)cimg::round(_nb_loops):0U;
-              if (nb_loops)
-                print(0,
-                      "Output image%s as animated %s file '%s', with %g fps and %u loops.",
-                      gmic_selection.data(),uext.data(),_filename.data(),fps,nb_loops);
-              else
-                print(0,
-                      "Output image%s as animated %s file '%s', with %g fps.",
-                      gmic_selection.data(),uext.data(),_filename.data(),fps);
-              g_list.save_gif_external(filename,fps,nb_loops);
-            } else {
-              if (g_list.size()==1)
-                print(0,"Output image%s as %s file '%s' (1 image %dx%dx%dx%d).",
-                      gmic_selection.data(),
-                      uext.data(),_filename.data(),
-                      g_list[0].width(),g_list[0].height(),
-                      g_list[0].depth(),g_list[0].spectrum());
-              else print(0,"Output image%s as %s file '%s'.",
-                         gmic_selection.data(),uext.data(),_filename.data());
-              g_list.save(filename); // Save distinct .gif files
-            }
           } else if (!std::strcmp(uext,"jpeg") || !std::strcmp(uext,"jpg") || !std::strcmp(uext,"webp")) {
 
             // JPEG and WebP files.
@@ -14890,7 +14852,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                       ich/100,(ich/10)%10,ich%10,
                       filename0,
                       _gmic_selection.data());
-                g_list.load_yuv(filename,(unsigned int)dx,(unsigned int)dy,ch);
+                g_list.load_yuv(filename,(unsigned int)dx,(unsigned int)dy,ich);
               }
               if (g_list) {
                 _filename0.move_to(g_list_c);

@@ -52,7 +52,7 @@
 */
 
 #ifndef gmic_version
-#define gmic_version 410
+#define gmic_version 412
 
 #ifndef gmic_pixel_type
 #define gmic_pixel_type float
@@ -220,8 +220,8 @@ namespace gmic_library {
 #define CImgList gmic_list
 
 #ifdef _MSC_VER
-#define gmic_atomic_read
-#define gmic_atomic_write
+#define gmic_atomic_read cimg_pragma_openmp(flush)
+#define gmic_atomic_write cimg_pragma_openmp(flush)
 #else
 #define gmic_atomic_read cimg_pragma_openmp(atomic read)
 #define gmic_atomic_write cimg_pragma_openmp(atomic write)
@@ -232,7 +232,7 @@ inline bool *gmic_current_is_abort();
 #define cimg_abort_init bool *const gmic_is_abort = ::gmic_current_is_abort()
 #define cimg_abort_test do { \
   bool _gmic_is_abort = false; \
-  cimg_pragma_openmp(atomic read) \
+  gmic_atomic_read \
   _gmic_is_abort = *gmic_is_abort; \
   if (_gmic_is_abort) throw CImgAbortException(); \
 } while (0)

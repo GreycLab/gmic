@@ -221,7 +221,7 @@ cli_noarg :
     fi
   else
     +e "[gmic] Fetch update and documentation from the G'MIC server."
-    l[] { up state=${g}Success!$n onfail state=${r}Failed!$n }
+    l[] { v -1 up state=${g}Success!$n onfail state=${r}Failed!$n }
     +e "\r[gmic] Fetch update and documentation from the G'MIC server. "$state
   fi
   +e "\n"
@@ -520,7 +520,7 @@ reference : skip "${2=}"
 "  - Video files: `.mpeg`, `.avi`, `.mp4`, `.mov`, `.ogg`, `.flv`, ..."\n\
 "  - Generic text or binary data files: `.gmz`, `.cimg`, `.cimgz`, `flo`, `ggr`, `gpl`, `.dlm`, `.asc`, "\
 "`.pfm`, `.raw`, `.txt`, `.h`."\n\
-"  - 3D mesh files: `.off`, `.obj`."\n\
+"  - 3D mesh files: `.off`, `.obj`, `.stl`."\n\
 \n\
 "* When dealing with color images, G'MIC generally reads, writes and displays data using the usual "\
 "sRGB color space."\n\
@@ -2936,11 +2936,11 @@ _display : skip ${1=},${3=}
                        !ang?[ $x1, $y1 ]:ang==1?[ $y1, w1 - $x1 ]:ang==2?[ w1 - $x1, h1 - $y1 ]:[ h1 - $y1, $x1 ]"}
         view_dxy_disp={is_rotated,(i[$selected]%2?[$dy,$dx]:[$dx,$dy])+1}
         if $is_volumetric
-          str="Box ( "$view_xy0_disp,$z0" ) - ( "$view_xy1_disp,$z1" ), Size = ( "$view_dxy_disp,{$dz+1}" )"\n\
+          str="Box ( "$view_xy0_disp,$z0" ) - ( "$view_xy1_disp,$z1" ),Size = ( "$view_dxy_disp,{$dz+1}" )"\n\
               "Length = "{_norm($dx,$dy,$dz)}
         else
-          str="Box ( "$view_xy0_disp" ) - ( "$view_xy1_disp" ), Size = ( "$view_dxy_disp" )"\n\
-              "Length = "{_norm($dx,$dy)}", Angle = "{_rad2deg(atan2($y1-$y0,$x1-$x0))%360}"\260"
+          str="Box ( "$view_xy0_disp" ) - ( "$view_xy1_disp" ),Size = ( "$view_dxy_disp" )"\n\
+              "Length = "{_norm($dx,$dy)}",Angle = "{_rad2deg(atan2($y1-$y0,$x1-$x0))%360}"\260"
         fi
       else
         if $is_volumetric view_xyz_disp=$view_xy_disp,$z else view_xyz_disp=$view_xy_disp fi
@@ -2967,6 +2967,8 @@ _display : skip ${1=},${3=}
         fi
       fi
       font_size:=cut(round($canvas_height/40),16,32)
+
+      if ['$str']!=0 ({'$str'}) replace_str. ",",", " str={t} rm. fi
       t. {:$str},0,0,$font_size,1,255
       => canvas_label_coords
       $0_rmn canvas_label
@@ -5733,6 +5735,130 @@ __input_obj_parse_mtl : skip "${1=}"
     rm[0-$N]
   }
 
+#@cli input_stl : filename.stl,_merge_vertices={ 0 | 1 }
+#@cli : Input specified 3D mesh from a binary or ASCII .stl file.
+#@cli : If 'merge_vertices' is set to 1, identical vertices are merged (shared by adjacent triangles).
+#@cli : Default value: 'merge_vertices=1'.
++input_stl : skip ${2=1}
+  e[^-1] "Input 3D mesh from file '"{/"$*"}"'"
+  if !isfile('"$1"') error[0--3] "Command '$0': File '$1' not found." fi
+  size:=fsize('$1')
+  if $size<6 error[0--3] "Command '$0': File '$1' is too short to be a .stl file." fi
+  l[]
+    # ASCII .stl files start with the keyword 'solid' (case-insensitive).
+    i raw:"$1",uint8,5,1,1,1
+    issolid:=(i(0)|32)==115&&(i(1)|32)==111&&(i(2)|32)==108&&(i(3)|32)==105&&(i(4)|32)==100
+    rm
+
+    # Binary if the file size matches the triangle count stored at bytes 80..83.
+    isbin=0
+    if $size>=84
+      i raw:"$1",uint8,4,1,1,1,80
+      nbt:=i(0)+256*(i(1)+256*(i(2)+256*i(3)))
+      rm
+      isbin:=$nbt>=1&&($size==84+50*$nbt||($size>84+50*$nbt&&!$issolid))
+    fi
+
+    if $isbin
+      # Binary .stl: 50 bytes per record (normal 12 + 3 vertices 36 + attribute 2), from byte 84.
+      i raw:"$1",uint8,50,$nbt,1,1,84
+      9,$nbt
+      f[1] "o = 12 + 4*x;
+            b0 = i(#0,o,y); b1 = i(#0,o + 1,y); b2 = i(#0,o + 2,y); b3 = i(#0,o + 3,y);
+            ex = ((b3&127)<<1) | (b2>>7);
+            mt = ((b2&127)<<16) | (b1<<8) | b0;
+            (b3>=128?-1:1)*(ex?8388608 + mt:mt)*2^((ex?ex:1) - 150)"
+      rm[0]
+      nvt:=3*$nbt
+      resize[0] 3,$nvt,1,1,-1
+    else
+      # ASCII .stl: scan the bytes, and parse the 3 numbers following each 'vertex' keyword.
+      if !$issolid error "Command '$0': File '$1' is neither a binary nor an ASCII .stl file." fi
+      i raw:"$1",uint8
+      sz:=h
+      nmax:=int($sz/12)+1 # a vertex needs at least 12 characters.
+      3,$nmax,1,1,0
+      1,1,1,1,0
+      f[2] ">vc = 0;
+        for (p = 0, p<$sz, p = p + 1,
+          ch = i(#0,0,p);
+          if ((ch|32)==118 && (i(#0,0,p + 1)|32)==101 && (i(#0,0,p + 2)|32)==114 && (i(#0,0,p + 3)|32)==116 &&
+            (i(#0,0,p + 4)|32)==101 && (i(#0,0,p + 5)|32)==120 &&
+            i(#0,0,p + 6)>0 && i(#0,0,p + 6)<=32 &&
+            (p==0 || (i(#0,0,p - 1)>0 && i(#0,0,p - 1)<=32)),
+            p = p + 7;
+            repeat(3,k,
+              while (i(#0,0,p)>0 && i(#0,0,p)<=32, p = p + 1);
+              sg = 1; ch = i(#0,0,p);
+              if (ch==45, sg = -1; p = p + 1, if (ch==43, p = p + 1));
+              mt = 0; fd = 0;
+              while (i(#0,0,p)>=48 && i(#0,0,p)<=57, mt = mt*10 + i(#0,0,p) - 48; p = p + 1);
+              if (i(#0,0,p)==46,
+                p = p + 1;
+                while (i(#0,0,p)>=48 && i(#0,0,p)<=57, mt = mt*10 + i(#0,0,p) - 48; fd = fd + 1; p = p + 1));
+              ex = 0;
+              if ((i(#0,0,p)|32)==101,
+                p = p + 1; es = 1; ch = i(#0,0,p);
+                if (ch==45, es = -1; p = p + 1, if (ch==43, p = p + 1));
+                while (i(#0,0,p)>=48 && i(#0,0,p)<=57, ex = ex*10 + i(#0,0,p) - 48; p = p + 1);
+                ex = es*ex);
+              i(#1,k,vc) = sg*mt*10^(ex - fd)
+            );
+            vc = vc + 1
+          )
+        );
+        vc"
+      nvt:=i(0)
+      rm[0,2]
+      if $nvt<3 error "Command '$0': File '$1' contains no triangle." fi
+      if $nvt%3!=0 error "Command '$0': File '$1' is malformed (number of vertices is not a multiple of 3)." fi
+      z[0] 0,0,2,{$nvt-1}
+      nbt:=$nvt/3
+    fi
+
+    # From here, [0] = vertices (3,nvt), 3 consecutive vertices per triangle.
+    if $2
+      # Merge identical vertices with an open-addressing hash table.
+      # [0]=vertices, [1]=hash table, [2]=vertex -> index map, [3]=compacted vertices.
+      msz:=2*$nvt+1
+      $msz,1,1,1,-1
+      1,$nvt
+      3,$nvt
+      f[2] ">begin(nu = 0; lo = im#0; sc = 1/max(iM#0 - lo,1e-30));
+             vx = i(#0,0,y); vy = i(#0,1,y); vz = i(#0,2,y);
+             hh = floor($msz*frac((vx - lo)*sc*7919.1234 + (vy - lo)*sc*104729.5678 + (vz - lo)*sc*1299709.9101))%$msz;
+             idx = -1;
+             while (idx<0,
+               tt = i(#1,hh,0);
+               if(tt<0,
+                 idx = nu; nu = nu + 1; i(#1,hh,0) = idx; i(#3,0,idx) = vx; i(#3,1,idx) = vy; i(#3,2,idx) = vz,
+                 if (i(#3,0,tt)==vx && i(#3,1,tt)==vy && i(#3,2,tt)==vz, idx = tt, hh = (hh + 1)%$msz)));
+             idx"
+      nv:=iM#2+1
+      z[3] 0,0,2,{$nv-1}
+      rm[0,1]                      # -> [0]=map, [1]=vertices
+    else
+      nv=$nvt
+      1,$nvt,1,1,y                 # identity map
+      mv[1] 0                      # -> [0]=map, [1]=vertices
+    fi
+
+    # Primitives: (3,i0,i1,i2) per triangle, then colors and opacities.
+    4,$nbt
+    f[2] "x==0?3:i(#0,0,3*y + x - 1)"
+    3,$nbt,1,1,200
+    1,$nbt,1,1,1
+    rm[0]                          # -> [0]=vertices [1]=primitives [2]=colors [3]=opacities
+
+    # Header + sizes, then assemble the CImg3d vector.
+    ({'CImg3d'})
+    ($nv,$nbt)
+    mv[5] 0
+    mv[5] 0
+    y a y
+    => "$1"
+  }
+
 #@cli it : eq. to 'input_text'.
 +it :
   v + _input_text "$*"
@@ -5863,6 +5989,365 @@ output_flo :
   }
   is_change 0
 
+#@cli output_gif : "filename",_fps>=0,_nb_loops>=0,0<=_dithering<=1,_is_frame_diff={ 0:Off | 1:On },\
+# 2<=_max_colors<=256,0<=_diff_tolerance<=255
+#@cli : Save selected image(s) as static or animated GIF89a file(s) without external dependencies.
+#@cli : - '_fps': frame rate in frames per second. If 0 and several images are selected, each image is saved as an \
+# independent numbered GIF file (default: 0).
+#@cli : - '_nb_loops': 0 for infinite loop, 1 to play once, >1 for exact count (default: 0).
+#@cli : - '_dithering': dithering strength in [0,1] (8x8 Bayer for animations with 'is_frame_diff', \
+# Floyd-Steinberg otherwise; default: 1).
+#@cli : - '_is_frame_diff': crop and mask unchanged pixels across frames using transparency (default: 1).
+#@cli : - '_max_colors': maximum palette size in [2,256] (default: 256).
+#@cli : - '_diff_tolerance': temporal RGB Euclidean tolerance in [0,255] for frame differences (default: 2).
+#@cli : Default values: 'fps=0', 'nb_loops=0', 'dithering=1', 'is_frame_diff=1', 'max_colors=256' \
+# and 'diff_tolerance=2'.
+output_gif : check "isnum(${2=0}) && $2>=0 && "\ # fps
+                   "isint(${3=0},0) && "\ # nb_loops
+                   "inrange(${4=1},0,1) && "\ # dithering
+                   "isbool(${5=1}) && "\ # is_frame_diff
+                   "isint(${6=256},2,256) && "\ # max_colors
+                   "inrange(${7=2},0,255)" # diff_tolerance
+  if !$! return fi
+  filename="$1" fps,nb_loops,dithering,is_frame_diff,max_colors,diff_tolerance:=min(50,$2),${3-7}
+  if !$fps
+    if $!==1" && "d==1 e[0--4] "Output image$? as GIF file '$1'."
+    else e[0--4] "Output image$? as numbered GIF files '$1'."
+    fi
+  else
+    s0,s1="infinite loop",$nb_loops" loops"
+    t0,t1="disabled","enabled (tolerance: "$diff_tolerance")"
+    e[0--3] "Output image$? as animated GIF files '$1', with "$fps" fps, "${s{!!$nb_loops}}", "\
+            "dithering "$dithering", frame differences "${t$is_frame_diff}" and "$max_colors" maximum colors."
+  fi
+
+  +l {
+    # If a single 3D volumetric stack is given, split it along Z into 2D frames
+    if $!==1" && "d>1 s z fi
+    N=$!
+
+    # If fps==0 and multiple images are selected, save each frame as a numbered file
+    if !$fps" && "$N>1
+      repeat $N { filename $filename,$> output_gif[$>] ${},1,0,$dithering,0,$max_colors,0 }
+    else
+      # Normalize frame dimensions (W,H) and channels (RGB or RGBA).
+      has_alpha,W,H=0
+      foreach { if isin(s,2,4) has_alpha=1 fi W,H:=vmax([$W,$H],[w,h]) }
+      if max($W,$H)>65535 error[0--4] "GIF dimensions cannot exceed 65535x65535." fi
+      if $has_alpha to_rgba else to_rgb fi
+      foreach { if [w,h]!=[$W,$H] r $W,$H,1,100%,0,0,0.5,0.5 fi }
+      c 0,255 round
+
+      # Detect fake alpha channel (RGBA image that is fully opaque across all frames).
+      if $has_alpha
+        real_alpha=0
+        repeat $N { +channels[$>] 3 if im<128 real_alpha=1 fi rm. if $real_alpha break fi }
+        if !$real_alpha channels 0,2 has_alpha=0 fi
+      fi
+
+      # Stabilize temporal noise before palette computation and indexing when diff_tolerance>0.
+      if $diff_tolerance>0" && "$N>1" && "$is_frame_diff
+        [0] => ref_canvas
+        ref_idx:=$N
+        repeat $N-1 {
+          t:=$>+1
+          if $has_alpha
+            f[$t] "
+              ref = I(#$ref_idx,x,y);
+              a0 = ref[3]>=128; a1 = A>=128;
+              if (a0==a1 && (!a1 || norm([R-ref[0],G-ref[1],B-ref[2]])<=$diff_tolerance),
+                ref;
+              ,
+                I(#$ref_idx,x,y) = I;
+                I;
+              )"
+          else
+            f[$t] "
+              ref = I(#$ref_idx,x,y);
+              if (norm([R-ref[0],G-ref[1],B-ref[2]])<=$diff_tolerance,
+                ref;
+              ,
+                I(#$ref_idx,x,y) = I;
+                I;
+              )"
+          fi
+        }
+        rm[ref_canvas]
+      fi
+
+      # Reserve index 255 for transparency when alpha or multi-frame diff is enabled.
+      need_trans:=$has_alpha" || "($N>1" && "$is_frame_diff)
+      nb_opaque:=min($max_colors,$need_trans?255:256)
+
+      # Fast exact palette check using count_colors with early exit at nb_opaque + 1.
+      exact_pal=1
+      repeat $N {
+        count_colors[$>] {$nb_opaque+1}
+        if ${}>$nb_opaque exact_pal=0 break fi
+      }
+      if $exact_pal
+        +l[0-{$N-1}] {
+          if $N>1 a x fi
+          if $has_alpha
+            1,1,1,3
+            eval.. >"A>=128?da_push(#-1,[R,G,B])"
+            da_freeze.
+            rm..
+            if !h rm. (0^0^0) fi
+          fi
+          if $N>1 count_colors. {$nb_opaque+1} if ${}>$nb_opaque rm. fi fi
+          if $! colormap. 0 fi
+        }
+        if $!>$N => pal_opq eff_dithering=0
+        else exact_pal=0
+        fi
+      fi
+
+      if !$exact_pal
+        eff_dithering=$dithering
+        # Compute a global color palette from an adaptive subsampling of frames.
+        step:=max(1,int($N/16))
+        samp:=max(128,round(512/max(1,sqrt($N))))
+        +l[0-{$N-1}:$step] {
+          foreach { if max(w,h)>$samp r {vmin([w,h],$samp)},1,100%,1 fi }
+          a x
+          if $has_alpha
+            1,1,1,3
+            eval.. >"A>=128?da_push(#-1,[R,G,B])"
+            da_freeze.
+            rm..
+            if !h rm. (0^0^0) fi
+          fi
+          colormap. $nb_opaque,1,2
+          round. c. 0,255
+        }
+        => pal_opq
+      fi
+      +r[pal_opq] 256,1,1,3,0 => pal_full
+
+      # Quantize and index each frame (0..nb_opaque-1, and 255 for transparent pixels).
+      # Use 8x8 Bayer ordered dithering for animations with frame_diff enabled, Floyd-Steinberg otherwise.
+      use_bayer:=$N>1" && "$is_frame_diff
+      if $eff_dithering" && "$use_bayer spread:=$eff_dithering*200/($nb_opaque^(1/3)) fi
+      repeat $N {
+        if $has_alpha
+          +channels[$>] 3 lt. 128
+          channels[$>] 0,2
+        fi
+        if $eff_dithering
+          if $use_bayer
+            f[$>] "
+              u = x&7; v = y&7; q = xor(u,v);
+              b = ((q&1)<<5)|((v&1)<<4)|((q&2)<<2)|((v&2)<<1)|((q&4)>>1)|((v&4)>>2);
+              cut(I + $spread*((b + 0.5)/64 - 0.5),0,255)"
+            index[$>] [pal_opq],0,0
+          else
+            index[$>] [pal_opq],$eff_dithering,0
+          fi
+        else
+          index[$>] [pal_opq],0,0
+        fi
+        if $has_alpha
+          f[$>] "i#-1?255:i"
+          rm.
+        fi
+      }
+      rm[pal_opq]
+
+      # Build GIF89a header + Global Color Table + NETSCAPE2.0 loop extension.
+      0
+      eval " # 'GIF89a' signature + Logical Screen Descriptor (256-color GCT = 0xF7)
+        da_push(#-1,71,73,70,56,57,97,$W&255,($W>>8)&255,$H&255,($H>>8)&255,0xF7,$need_trans?255:0,0)"
+      da_freeze.
+      +permute[pal_full] cxyz
+      r. 1,768,1,1,-1
+      rm[pal_full]
+      a[-2,-1] y
+      if $N>1" && "$nb_loops!=1
+        0
+        eval "
+          loops = $nb_loops==0?0:max(1,$nb_loops-1);
+          da_push(#-1,0x21,0xFF,0x0B,78,69,84,83,67,65,80,69,50,46,48,3,1,loops&255,(loops>>8)&255,0)"
+        da_freeze.
+        a[-2,-1] y
+      fi
+      => hdr
+
+      # Check whether alpha requires clearing previous frame (disposal=2) between frames.
+      alpha_needs_clear=0
+      if $has_alpha" && "$N>1" && "$is_frame_diff
+        repeat $N-1 {
+          t:=$>+1 p:=$<
+          eval[$t] >"if (i==255 && i(#$p,x,y)!=255,set('alpha_needs_clear',1); break())"
+          if $alpha_needs_clear break fi
+        }
+      fi
+      effective_diff:=$is_frame_diff" && "!$alpha_needs_clear
+      disposal_default:=$alpha_needs_clear?2:1
+
+      # Per-frame metadata: [left, top, fw, fh, has_trans, disposal]
+      $N,1,1,6 => meta
+      meta_idx:=$N+1
+
+      =[$meta_idx] 0,0,0,0,0
+      =[$meta_idx] 0,0,0,0,1
+      =[$meta_idx] $W,0,0,0,2
+      =[$meta_idx] $H,0,0,0,3
+      =[$meta_idx] {0,$need_trans?(iM==255):0},0,0,0,4
+      =[$meta_idx] {$N>1?$disposal_default:0},0,0,0,5
+
+      # Reverse pass (N-1 -> 1) to crop and mask unchanged pixels without duplicating frames
+      repeat $N-1 {
+        t:=$N-1-$> p:=$t-1
+        if $effective_diff
+          eval[$t] >"
+            begin(x0 = w; y0 = h; x1 = -1; y1 = -1);
+            i!=i(#$p,x,y)?(
+              if(x<x0,x0=x); if(x>x1,x1=x);
+              if(y<y0,y0=y); if(y>y1,y1=y);
+            );
+            end(set('x0',x0);set('y0',y0);set('x1',x1);set('y1',y1))"
+          if $x1<$x0
+            r[$t] 1,1,1,1,0 f[$t] 255
+            =[$meta_idx] 0,$t,0,0,0
+            =[$meta_idx] 0,$t,0,0,1
+            =[$meta_idx] 1,$t,0,0,2
+            =[$meta_idx] 1,$t,0,0,3
+            =[$meta_idx] 1,$t,0,0,4
+            =[$meta_idx] $disposal_default,$t,0,0,5
+          else
+            z[$t] $x0,$y0,$x1,$y1
+            f[$t] >"
+              begin(ht = 0);
+              v = i;
+              v==i(#$p,x+$x0,y+$y0)?(ht = 1; 255):(if(v==255,ht = 1); v);
+              end(set('ht',ht))"
+            =[$meta_idx] $x0,$t,0,0,0
+            =[$meta_idx] $y0,$t,0,0,1
+            =[$meta_idx] {$t,w},$t,0,0,2
+            =[$meta_idx] {$t,h},$t,0,0,3
+            =[$meta_idx] $ht,$t,0,0,4
+            =[$meta_idx] $disposal_default,$t,0,0,5
+          fi
+        else
+          =[$meta_idx] 0,$t,0,0,0
+          =[$meta_idx] 0,$t,0,0,1
+          =[$meta_idx] $W,$t,0,0,2
+          =[$meta_idx] $H,$t,0,0,3
+          =[$meta_idx] {$t,$need_trans?(iM==255):0},$t,0,0,4
+          =[$meta_idx] $disposal_default,$t,0,0,5
+        fi
+      }
+
+      # Current stack: [0..N-1]=frames, [N]=hdr, [N+1]=meta.
+      buf0:=$N+2
+      0x$N
+      delay:=$N>1?max(1,round(100/$fps)):0
+
+      # Parallel LZW compression: one frame per row y, writing to its own buffer #buf_idx.
+      1,$N,1,1,":
+        img_idx = y;
+        buf_idx = $buf0 + y;
+
+        left = i(#$meta_idx,y,0,0,0);
+        top = i(#$meta_idx,y,0,0,1);
+        fw = i(#$meta_idx,y,0,0,2);
+        fh = i(#$meta_idx,y,0,0,3);
+        ht = i(#$meta_idx,y,0,0,4);
+        disp = i(#$meta_idx,y,0,0,5);
+
+        # Graphic Control Extension (8 bytes).
+        $N>1 || ht?da_push(#buf_idx,0x21,0xF9,4,(disp<<2)|ht,$delay&255,($delay>>8)&255,ht?255:0,0);
+
+        # Image Descriptor (10 bytes) + LZW Minimum Code Size (8).
+        da_push(#buf_idx,0x2C,left&255,(left>>8)&255,top&255,(top>>8)&255,fw&255,(fw>>8)&255,fh&255,(fh>>8)&255,0,8);
+
+        # LZW compression using a thread-local hash table (prime size 8191).
+        ht_key = vector8191(-1);
+        ht_code = vector8191(0);
+        sub = vector255(0);
+        sub_cnt = bitbuf = bitcnt = 0;
+
+        emit_byte(b) = (
+          sub[sub_cnt++] = b;
+          if (sub_cnt==255,
+            da_push(#buf_idx,255);
+            for (sk = 0, sk<255, ++sk, da_push(#buf_idx,sub[sk]));
+            sub_cnt = 0;
+          );
+        );
+
+        write_bits(c,nb) = (
+          bitbuf |= (c << bitcnt);
+          bitcnt += nb;
+          while (bitcnt>=8,
+            emit_byte(bitbuf&255);
+            bitbuf >>= 8;
+            bitcnt -= 8;
+          );
+        );
+
+        code_size = 9;
+        next_code = 258;
+        max_code = 512;
+
+        write_bits(256,code_size); # ClearCode
+        npix = fw*fh;
+        prefix = cut(int(i[#img_idx,0]),0,255);
+
+        for (p = 1, p<npix, ++p,
+          k = cut(int(i[#img_idx,p]),0,255);
+          key = (prefix << 8) | k;
+          ih = (prefix*263 + k)%8191;
+          found = -1;
+          while (ht_key[ih] != -1,
+            if (ht_key[ih]==key, found = ht_code[ih]; break());
+            ++ih; if (ih>=8191, ih = 0);
+          );
+          if (found != -1,
+            prefix = found;
+          ,
+            write_bits(prefix,code_size);
+            if (next_code<4096,
+              ht_key[ih] = key;
+              ht_code[ih] = next_code;
+              if (next_code==max_code && code_size<12,
+                ++code_size;
+                max_code <<= 1;
+              );
+              ++next_code;
+            ,
+              write_bits(256,code_size);
+              fill(ht_key,-1);
+              code_size = 9;
+              next_code = 258;
+              max_code = 512;
+            );
+            prefix = k;
+          );
+        );
+
+        write_bits(prefix,code_size);
+        if (next_code==max_code && code_size<12, ++code_size);
+        write_bits(257,code_size); # EOI
+        if (bitcnt>0, emit_byte(bitbuf&255));
+        if (sub_cnt>0,
+          da_push(#buf_idx,sub_cnt);
+          for (sk = 0, sk<sub_cnt, ++sk, da_push(#buf_idx,sub[sk]));
+        );
+        da_push(#buf_idx,0); # Image Data sub-block terminator
+      "
+
+      # Concatenate header, frame buffers and trailer, then write the GIF file.
+      rm[0-{$N-1},$meta_idx,-1]
+      da_freeze[1--1]
+      (59) # GIF trailer ';' (0x3B)
+      a y o raw:$filename,uint8
+    fi
+    rm
+  }
+  is_change 0
+
 #@cli output_ggr : filename,_gradient_name
 #@cli : Output selected images as .ggr gradient files (GIMP).
 #@cli : If no gradient name is specified, it is deduced from the filename.
@@ -5911,13 +6396,13 @@ output_gmz : skip ${2=auto}
   rm.
 
 #@cli output_obj : filename,_save_materials={ 0:No | 1:Yes }
-#@cli : Output selected 3D meshes as Wavefront 3D object files.
+#@cli : Output selected 3D meshes as Wavefront .obj files.
 #@cli : Set 'save_materials' to '1' to produce a corresponding material file (`.mtl`) and possibly texture files.
 #@cli : **Beware:**, the export to `.obj` files may be quite slow for large 3D objects.
 #@cli : Default value: 'save_materials=1'.
 output_obj : check "isbool(${2=1})" check3d
   s0,s1=out,
-  e[^-1] "Output 3D object$? as Wavefront 3D object file '"{/"$1"}"' (with"${s$2}" materials)."
+  e[^-1] "Output 3D object$? as .obj file '"{/"$1"}"' (with"${s$2}" materials)."
   N=$! +foreach {
     nm={n} nb_materials,nb_primitives,nb_textures,nb_tcoords=0
 
@@ -6121,6 +6606,75 @@ output_obj : check "isbool(${2=1})" check3d
     rm
   }
   is_change 0
+
+#@cli output_stl : filename.stl
+#@cli : Save selected 3D objects as binary .stl files.
+#@cli : Only triangles and quadrangles (split into 2 triangles) are saved.
+#@cli : Other primitives (points, segments, spheres), colors, opacities and textures are ignored.
+output_stl :
+  e[^-1] "Output 3D object$? as .stl file '"{/"$1"}"'."
+  if $!==1 _$0 "$1" else foreach { filename "$1",$> _$0 ${} } fi
+
+_output_stl :
+  if "w!=1 || d!=1 || s!=1 || h<8 + 3*int(i(0,6)) || crop(0,0,1,6)!='CImg3d'"
+    error[0--4] "Command 'output_stl': Selected image is not a valid 3D object."
+  fi
+  nbp:=int(i(0,7))
+  if $nbp<1
+    error[0--4] "Command 'output_stl': 3D object has no primitive."
+  fi
+
+  # Collect triangles (12 floats each: normal, 3 vertices). A quadrangle (a,b,c,d) gives (a,b,c) and (a,c,d).
+  12,{2*$nbp},1,1,0 # [1] triangles
+  nt:="
+    V = int(i(#0,0,6)); P = int(i(#0,0,7));
+    p = 8 + 3*V; nt = 0;
+    repeat (P, q,
+      np = int(i(#0,0,p));
+      if (np==3 || np==9 || np==4 || np==12,
+        ta = int(i(#0,0,p + 1)); tb = int(i(#0,0,p + 2)); tc = int(i(#0,0,p + 3));
+        td = (np==4 || np==12)?int(i(#0,0,p + 4)):0;
+        nr = (np==4 || np==12)?2:1;
+        repeat (nr, rr,
+          ja = ta; jb = (rr?tc:tb); jc = (rr?td:tc);
+          if (ja>=0 && ja<V && jb>=0 && jb<V && jc>=0 && jc<V,
+            ax = i(#0,0,8 + 3*ja); ay = i(#0,0,9 + 3*ja); az = i(#0,0,10 + 3*ja);
+            bx = i(#0,0,8 + 3*jb); by = i(#0,0,9 + 3*jb); bz = i(#0,0,10 + 3*jb);
+            cx = i(#0,0,8 + 3*jc); cy = i(#0,0,9 + 3*jc); cz = i(#0,0,10 + 3*jc);
+            ux = bx - ax; uy = by - ay; uz = bz - az;
+            wx = cx - ax; wy = cy - ay; wz = cz - az;
+            nx = uy*wz - uz*wy; ny = uz*wx - ux*wz; nz = ux*wy - uy*wx;
+            ln = sqrt(nx*nx + ny*ny + nz*nz);
+            if (ln>0, nx = nx/ln; ny = ny/ln; nz = nz/ln);
+            vec = [nx,ny,nz,ax,ay,az,bx,by,bz,cx,cy,cz];
+            repeat (12, k, i(#1,k,nt) = vec[k]);
+            ++nt;
+          )
+        )
+      );
+      p = p + np + 1
+    ); nt"
+  if $nt<1
+    error[0--4] "Command 'output_stl': 3D object contains no triangle or quadrangle, nothing to save."
+  fi
+  z[1] 0,0,11,{$nt-1}
+
+  # Encode the floats as little-endian float32 bytes: 50 bytes per triangle (48 for the floats + 2 for the attribute).
+  50,$nt,1,1,"
+    if (x>=48, 0,
+      v = i(#1,int(x/4),y); a = abs(v); sg = (v<0?2147483648:0);
+      if (a==0 || isnan(a) || isinf(a), u = 0,
+        ex = floor(log2(a));
+        ex = (2^ex>a?ex - 1:ex);
+        ex = (2^(ex + 1)<=a?ex + 1:ex);
+        u = (ex>127?sg + 2139095040:(ex<-126?sg + floor(a*2^149 + 0.5):
+                    sg + (ex + 127)*8388608 + floor((a/2^ex - 1)*8388608 + 0.5))));
+      int(u/2^(8*(x%4)))%256)"
+  rm..
+
+  # 80-byte header (zeros) + triangle count as uint32 little-endian.
+  i.. 1,84,1,1,"y>=80?int($nt/2^(8*(y - 80)))%256:0"
+  y. a[-2,-1] y o. raw:"$1",uint8 rm.
 
 #@cli ot : eq. to 'output_text'.
 ot :
@@ -10003,7 +10557,7 @@ _print : skip ${1=},${3=}
       l_ind:=arg0($>,$sel)
       g_ind={image_indices,i[$l_ind]}
       basename {:${d_image_name$l_ind}}
-      if ['${}']!=0 ({'{/${}}'}) else ('{:${d_image_name$l_ind}}') fi
+      l[] { if ['${}']!=0 ({'{/${}}'}) else ('{:${d_image_name$l_ind}}') fi onfail rm ({'{/${}}'}) }
       basename={`"b = crop(); size(b)>32?copy(b[32-3],[['...'],0]); b"`} rm.
       log_title.=$sep$basename
       if $is_ellipsized" && "$>==2 sep=", (...) " else sep=", " fi
@@ -11123,7 +11677,7 @@ update_deprecate : check "isint($1,1,999)"
 
 # update_download_html.
 # Update file versions on G'MIC download page, with specified version number.
-# $1 = version number (e.g. '4.1.0').
+# $1 = version number (e.g. '4.1.1').
 update_download_html : check "
     is_digit(c)=(c>=_'0' && c<=_'9');
     ver = ['${1=undefined}'];
@@ -12366,6 +12920,7 @@ _update_gmicol : # Keep only a subset of existing filters
   "Patterns/Freqy Pattern",\
   "Patterns/Halftone",\
   "Patterns/Halftone [Generic]",\
+  "Patterns/Hat Monotile",\
   "Patterns/Hearts",\
   "Patterns/Hedcut",\
   "Patterns/Lava",\
@@ -13046,7 +13601,7 @@ upload_filters :
   x "cd "$HOME"/work/src/gmic-community && git pull"
 
   # Define the list of compatible versions.
-  versions=410
+  versions=412,411,410
 
   # Import filters from stdlib and community.
   files $HOME/work/src/gmic-community/include/*.gmic
@@ -15844,6 +16399,7 @@ colormap : check "isint($1,0) && isbool(${2=1}) && isint(${3=1},0,2)"
     fi
 
     # Sort colormap.
+    if $!>2 rm.. fi
     if $3==1 k. +norm rv a c sort +,x channels 1,100% # Sort by increasing norm
     elif $3==2 index.. .,0,0 histogram.. {[w,0,w-1]} a y sort -,x rows 1 # Sort by decreasing occurrence
     else k.
@@ -19598,7 +20154,7 @@ deblur_goldmeinel : check "$1>=0 && ${2=8}>=0 && ${3=1}>=0" skip ${4=1}
          ${arg0\ !$4,"",quasi-}"gaussian kernel."
   foreach {
     [0] repeat $2 {
-      +b. $1,1,$4 +/[0,-1] rm.. ^. $3 *[-1,-2] # u *= f / Hu
+      +b. $1,1,$4 +/[0,-1] rm.. ^. $3 *[-1,-2] # u*=f / Hu
     } rm[0]
   }
 
@@ -19612,7 +20168,7 @@ deblur_richardsonlucy : check "$1>=0 && ${2=50}>=0" skip ${3=1}
          ${arg0\ !$3,"",quasi-}"gaussian kernel."
   foreach {
     [0] repeat $2 {
-      +b. $1,1,{$3!=0} max. 1e-6 +/[0,-1] rm.. b. $1,1,{$3!=0} *[-1,-2] # u *= H ( f / Hu )
+      +b. $1,1,{$3!=0} max. 1e-6 +/[0,-1] rm.. b. $1,1,{$3!=0} *[-1,-2] # u*=H ( f / Hu )
     } rm[0]
   }
 
@@ -27576,6 +28132,861 @@ projections3d : skip "${1=50%},${2=50%},${3=50%}" check "isbool(${4=1}) && isint
   } fi
   => [3D\ random\ pointcloud]
 
+#@cli raytrace3d : [object3d],_x[%],_y[%],_z,_opacity,_rendering_mode,_is_double_sided={ 0 | 1 },_focale>=0,\
+# _bounces>=0,0<=_reflectivity<=1,_ior>=1,_shadow_softness>=0,_light_x,_light_y,_light_z,\
+# _specular_lightness,_specular_shininess
+#@cli : Draw specified 3D vector object on selected 2D images using a BVH-accelerated raytracer.
+#@cli : Behaves similarly to 'object3d' (supports perspective 'focale>0' and parallel 'focale=0' projections,
+#@cli : textured/colored primitives, transparency, Snell/Fresnel refraction, iterative reflections, hard/soft shadows \
+# with shadow cache,
+#@cli : and inherits defaults from 'mode3d', 'double3d', 'focale3d', 'specl3d', 'specs3d' when set to '-1').
+#@cli : 'rendering_mode' can be { 0=dots | 1=wireframe | 2=flat (unlit) | 3=flat-shaded | \
+# 4=flat-shaded with cast shadows | 5=smooth-shaded (Phong normals) with cast shadows }.
+#@cli : For 'rendering_mode' in { 0,1 }, falls back to 'object3d' (scanline rasterization).
+#@cli : 'ior' controls index of refraction for transparent faces (1 = no refraction, 1.5 = glass).
+#@cli : 'shadow_softness' controls angular penumbra radius (0 = hard shadows, ~0.05..0.2 = soft shadows).
+#@cli : Default values: 'x=y=50%', 'z=0', 'opacity=1', 'rendering_mode=-1 (auto)', 'is_double_sided=-1 (auto)',
+#@cli : 'focale=-1 (auto)', 'bounces=2', 'reflectivity=0.2', 'ior=1', 'shadow_softness=0', 'light_x=0', 'light_y=0',
+#@cli : 'light_z=-5e8', 'specular_lightness=-1 (auto)' and 'specular_shininess=-1 (auto)'.
+#@cli : $ random3d 30 circles3d 0.2 *3d 800 c3d s3d rand.. 0,255 a y 800,800,1,3 \
+# raytrace3d. ..,50%,50%,200,1,4,0,800,2,0.4,1.5,0 rs 50%
+raytrace3d : check ${"is_image_arg $1"}" && "\ # [object3d]
+  "(isnum(${2=50%}) || ispercentage($2)) && (isnum(${3=50%}) || ispercentage($3)) && isnum(${4=0}) && "\ # x[%],y[%],z
+  "inrange(${5=1},0,1) && "\ # opacity
+  "isint(${6=-1},-1,5) && "\ # rendering_mode
+  "isint(${7=-1},-1,1) && "\ # is_double_sided
+  "(${8=-1}==-1 || $8>=0) && "\ # focale
+  "isint(${9=2},0) && inrange(${10=0.2},0,1) && ${11=1}>=1 && ${12=0}>=0 && "\ # bounces,reflectivity,ior,shadow_soft.
+  "isnum(${13=0}) && isnum(${14=0}) && isnum(${15=-5e8}) && "\ # light_x,light_y,light_z
+  "(${16=-1}==-1 || $16>=0) && (${17=-1}==-1 || $17>=0)" # specular_lightness, specular_shininess
+  if !$!" || "$5<=0 return fi
+
+  rmode:="$6!=-1?$6:(narg("$_mode3d")?$_mode3d:4)"
+  is_double_sided:="$7!=-1?$7:(narg("$_double3d")?$_double3d:1)"
+  focale:="$8!=-1?$8:(narg("$_focale3d")?$_focale3d:800)"
+  specl:="$16!=-1?$16:(narg("$_specl3d")?$_specl3d:0.25)"
+  specs:="$17!=-1?$17:(narg("$_specs3d")?$_specs3d:0.1)"
+  pass$1 0 check3d. 0
+
+  if $rmode<2 j3d[0--2] [-1],${2-5},$rmode,$is_double_sided,1,$focale,${13-15},$specl,$specs rm. return fi
+  e[^-1] "Raytrace 3D object $1 on image$? at (${2-4}), with opacity $5, mode "$rmode", "\
+         "double_sided "$is_double_sided", focale "$focale", bounces $9, reflectivity $10, ior $11, "\
+         "shadow_softness $12, light (${13-15}) and specular ("{_[$specl,$specs]}")."
+  has_geom=0
+
+  # Initialization of the primitives table (37 cols) and the BVH from 3D mesh, referencing 'colors' directly.
+  # Primitives columns: 0=type, 1..3=P0/Pc, 4..6=E1/rad, 7..9=E2, 10..12=N_face, 13..15=RGB,
+  #                     16=A, 17..25=N0..N2, 26=has_tex, 27..32=uv0..uv2, 33=off_d, 34=tw, 35=th, 36=ts.
+  l. {
+    s3d
+    if {1,i(0,1)}==0
+      rm
+    else
+      r[2] 3,{2,h/3},1,1,-1 permute[2] cyzx
+      nb_prims={1,i(0,1)}
+
+      # Parse material table [4] and resolve shared texture references (-128,ind,0,0).
+      5,$nb_prims,1,1
+      1 eval "
+        nb_prims = i[#1,1];
+        off_c = 0;
+        repeat (nb_prims,p,
+          mb = 5*p;
+          v = i[#4,off_c];
+          v==-128?(
+            tw = i[#4,off_c + 1]; th = i[#4,off_c + 2]; ts = i[#4,off_c + 3];
+            th>0?(
+              (tw>0 && ts>0)?copy(i[#6,mb],[ 1,off_c + 4,tw,th,ts ]):copy(i[#6,mb],[ 0,200,200,200 ]);
+              off_c+=4 + tw*th*ts;
+            ):(
+              copy(i[#6,mb],[ 2,tw ]);
+              off_c+=4;
+            );
+          ):(
+            copy(i[#6,mb],[ 0,v,i[#4,off_c + 1],i[#4,off_c + 2] ]);
+            off_c+=3;
+          );
+        );
+
+        repeat (nb_prims,p,
+          mb = 5*p;
+          i[#6,mb]==2?(
+            cur = i[#6,mb + 1];
+            steps = 0;
+            while (cur>=0 && cur<nb_prims && i[#6,5*cur]==2 && steps<nb_prims,
+              cur = i[#6,5*cur + 1];
+              ++steps;
+            );
+            cur>=0 && cur<nb_prims && i[#6,5*cur]==1?copy(i[#6,mb],i[#6,5*cur],5):copy(i[#6,mb],[ 0,200,200,200 ]);
+          );
+        );
+      " rm.
+
+      # Build primitive table (37 cols) and vertex normals.
+      if $rmode>=5 3,{2,h},1,1 else 1 fi
+      1,1,1,37
+      eval "
+        const smooth_on = ($rmode>=5);
+        nb_prims = i[#1,1];
+        off_p = off_a = 0;
+
+        add_vnorm(idx,V) = (
+          vb = 3*idx;
+          tv = V;
+          $is_double_sided?(
+            cur_vn = [ i[#7,vb],i[#7,vb+1],i[#7,vb+2] ];
+            dot(cur_vn,tv)<0?(tv = -tv);
+          );
+          i[#7,vb]+=tv[0]; i[#7,vb+1]+=tv[1]; i[#7,vb+2]+=tv[2];
+        );
+
+        push_tri(P0,P1,P2,i0,i1,i2,RGB,A,has_tex,uv0,uv1,uv2,off_d,tw,th,ts) = (
+          E1 = P1 - P0;
+          E2 = P2 - P0;
+          N_vec = cross(E1,E2);
+          nn = norm(N_vec);
+          nn>1e-12?(
+            da_push([ 3,P0,E1,E2,N_vec/nn,RGB,A,i0,i1,i2,vector6(0),has_tex,uv0,uv1,uv2,off_d,tw,th,ts ]);
+          );
+        );
+
+        repeat (nb_prims,p,
+          N = i[#3,off_p++];
+          mb = 5*p;
+          mtype = i[#6,mb];
+          mtype==1?(
+            RGB = [ 255,255,255 ];
+            off_d = i[#6,mb+1]; tw = i[#6,mb+2]; th = i[#6,mb+3]; ts = i[#6,mb+4];
+            mat_tex = 1;
+          ):(
+            RGB = [ i[#6,mb+1],i[#6,mb+2],i[#6,mb+3] ];
+            off_d = tw = th = ts = 0;
+            mat_tex = 0;
+          );
+
+          A = i[#5,off_a++];
+          A==-128?(
+            ow = i[#5,off_a++]; oh = i[#5,off_a++]; os = i[#5,off_a++];
+            off_a+=(oh==0?0:ow*oh*os);
+            A = 1;
+          );
+          A = (A<0?0.5:cut(A,0,1));
+
+          N==3?(
+            i0 = i[#3,off_p++]; i1 = i[#3,off_p++]; i2 = i[#3,off_p++];
+            P0 = I[#2,i0]; P1 = I[#2,i1]; P2 = I[#2,i2];
+            smooth_on?(
+              N_acc = cross(P1 - P0,P2 - P0);
+              add_vnorm(i0,N_acc); add_vnorm(i1,N_acc); add_vnorm(i2,N_acc);
+            );
+            push_tri(P0,P1,P2,i0,i1,i2,RGB,A,0,[0,0],[0,0],[0,0],0,0,0,0);
+          ):N==4?(
+            i0 = i[#3,off_p++]; i1 = i[#3,off_p++]; i2 = i[#3,off_p++]; i3 = i[#3,off_p++];
+            P0 = I[#2,i0]; P1 = I[#2,i1]; P2 = I[#2,i2]; P3 = I[#2,i3];
+            smooth_on?(
+              Nq = 0.5*cross(P2 - P0,P3 - P1);
+              add_vnorm(i0,Nq); add_vnorm(i1,Nq); add_vnorm(i2,Nq); add_vnorm(i3,Nq);
+            );
+            push_tri(P0,P1,P2,i0,i1,i2,RGB,A,0,[0,0],[0,0],[0,0],0,0,0,0);
+            push_tri(P0,P2,P3,i0,i2,i3,RGB,A,0,[0,0],[0,0],[0,0],0,0,0,0);
+          ):N==5?(
+            i0 = i[#3,off_p++]; i1 = i[#3,off_p++]; off_p+=3;
+            P0 = I[#2,i0]; P1 = I[#2,i1];
+            Pc = 0.5*(P0 + P1);
+            rad = 0.5*norm(P1 - P0);
+            rad>1e-12?(
+              da_push([ 5,Pc,rad,vector8(0),RGB,A,vector20(0) ]);
+            );
+          ):N==9?(
+            i0 = i[#3,off_p++]; i1 = i[#3,off_p++]; i2 = i[#3,off_p++];
+            uv0 = [ i[#3,off_p++],i[#3,off_p++] ];
+            uv1 = [ i[#3,off_p++],i[#3,off_p++] ];
+            uv2 = [ i[#3,off_p++],i[#3,off_p++] ];
+            P0 = I[#2,i0]; P1 = I[#2,i1]; P2 = I[#2,i2];
+            smooth_on?(
+              N_acc = cross(P1 - P0,P2 - P0);
+              add_vnorm(i0,N_acc); add_vnorm(i1,N_acc); add_vnorm(i2,N_acc);
+            );
+            push_tri(P0,P1,P2,i0,i1,i2,RGB,A,mat_tex,uv0,uv1,uv2,off_d,tw,th,ts);
+          ):N==12?(
+            i0 = i[#3,off_p++]; i1 = i[#3,off_p++]; i2 = i[#3,off_p++]; i3 = i[#3,off_p++];
+            uv0 = [ i[#3,off_p++],i[#3,off_p++] ];
+            uv1 = [ i[#3,off_p++],i[#3,off_p++] ];
+            uv2 = [ i[#3,off_p++],i[#3,off_p++] ];
+            uv3 = [ i[#3,off_p++],i[#3,off_p++] ];
+            P0 = I[#2,i0]; P1 = I[#2,i1]; P2 = I[#2,i2]; P3 = I[#2,i3];
+            smooth_on?(
+              Nq = 0.5*cross(P2 - P0,P3 - P1);
+              add_vnorm(i0,Nq); add_vnorm(i1,Nq); add_vnorm(i2,Nq); add_vnorm(i3,Nq);
+            );
+            push_tri(P0,P1,P2,i0,i1,i2,RGB,A,mat_tex,uv0,uv1,uv2,off_d,tw,th,ts);
+            push_tri(P0,P2,P3,i0,i2,i3,RGB,A,mat_tex,uv0,uv2,uv3,off_d,tw,th,ts);
+          ):(
+            off_p+=N;
+          );
+        );
+        da_size()>0?da_freeze():(i[#-1,0] = -1)"
+
+      if i<0
+        rm
+      else
+        has_geom=1
+        permute. cyzx
+        if $rmode>=5
+          permute[7] cyzx
+          f[7] "nv = norm(I); nv>1e-12?I/nv:I"
+          1,{8,h},1,1
+          f. "i(#8,0,y)==3?(
+            i0 = i(#8,17,y); i1 = i(#8,18,y); i2 = i(#8,19,y);
+            copy(i(#8,17,y),[ I[#7,i0],I[#7,i1],I[#7,i2] ]);
+          ); 0"
+          rm.
+        fi
+        k[4,8] rv
+
+        # Build BVH -> final stack: [0]=prims (37xN), [1]=BVH (8x2N), [2]=colors.
+        nb_prims={0,h}
+        10,$nb_prims,1,1
+        8,{2*$nb_prims},1,1 1
+        eval "
+          const N = h#0;
+          repeat (N,p,
+            base = 37*p;
+            tp = i[#0,base];
+            tp==3?(
+              P0 = [ i[#0,base+1],i[#0,base+2],i[#0,base+3] ];
+              P1 = P0 + [ i[#0,base+4],i[#0,base+5],i[#0,base+6] ];
+              P2 = P0 + [ i[#0,base+7],i[#0,base+8],i[#0,base+9] ];
+              bmin = [ min(P0[0],P1[0],P2[0]),min(P0[1],P1[1],P2[1]),min(P0[2],P1[2],P2[2]) ];
+              bmax = [ max(P0[0],P1[0],P2[0]),max(P0[1],P1[1],P2[1]),max(P0[2],P1[2],P2[2]) ];
+            ):(
+              Pc = [ i[#0,base+1],i[#0,base+2],i[#0,base+3] ];
+              rad = i[#0,base+4];
+              bmin = Pc - rad;
+              bmax = Pc + rad;
+            );
+            cent = 0.5*(bmin + bmax);
+            mb = 10*p;
+            copy(i[#2,mb],[ bmin,bmax,cent,p ]);
+          );
+
+          swap_meta(a,b) = (
+            a!=b?(ma = 10*a; mb = 10*b; repeat (10,k,swap(#2,ma + k,mb + k)));
+          );
+
+          st_node = vector64(0);
+          st_start = vector64(0);
+          st_count = vector64(0);
+          st_node[0] = 0; st_start[0] = 0; st_count[0] = N;
+          sp = 1;
+          next_node = 1;
+
+          while (sp>0,
+            --sp;
+            nid = st_node[sp];
+            start = st_start[sp];
+            cnt = st_count[sp];
+
+            bmin = [ inf,inf,inf ];
+            bmax = [ -inf,-inf,-inf ];
+            cmin = [ inf,inf,inf ];
+            cmax = [ -inf,-inf,-inf ];
+
+            for (k = start, k<start + cnt, ++k,
+              mk = 10*k;
+              bmin = [ min(bmin[0],i[#2,mk]),min(bmin[1],i[#2,mk+1]),min(bmin[2],i[#2,mk+2]) ];
+              bmax = [ max(bmax[0],i[#2,mk+3]),max(bmax[1],i[#2,mk+4]),max(bmax[2],i[#2,mk+5]) ];
+              cx = i[#2,mk+6]; cy = i[#2,mk+7]; cz = i[#2,mk+8];
+              cmin = [ min(cmin[0],cx),min(cmin[1],cy),min(cmin[2],cz) ];
+              cmax = [ max(cmax[0],cx),max(cmax[1],cy),max(cmax[2],cz) ];
+            );
+
+            nb = 8*nid;
+            copy(i[#3,nb],[ bmin,bmax ]);
+            cnt<=4?(i[#3,nb+6] = start; i[#3,nb+7] = cnt):(
+              ext = cmax - cmin;
+              ax = argmax(ext);
+              ext[ax]<=1e-12?(
+                mid_cnt = int(cnt/2);
+              ):(
+                split_val = avg(cmin[ax],cmax[ax]);
+                lo = start; hi = start + cnt - 1;
+                while (lo<=hi,i[#2,10*lo + 6 + ax]<split_val?(++lo):(swap_meta(lo,hi); --hi));
+                mid_cnt = lo - start;
+                (mid_cnt==0 || mid_cnt==cnt)?(mid_cnt = int(cnt/2));
+              );
+
+              left_id = next_node++;
+              right_id = next_node++;
+              i[#3,nb+6] = left_id;
+              i[#3,nb+7] = -right_id;
+
+              left_cnt = mid_cnt;
+              right_cnt = cnt - mid_cnt;
+              left_cnt>=right_cnt?(
+                st_node[sp] = left_id; st_start[sp] = start; st_count[sp] = left_cnt; ++sp;
+                st_node[sp] = right_id; st_start[sp] = start + mid_cnt; st_count[sp] = right_cnt; ++sp;
+              ):(
+                st_node[sp] = right_id; st_start[sp] = start + mid_cnt; st_count[sp] = right_cnt; ++sp;
+                st_node[sp] = left_id; st_start[sp] = start; st_count[sp] = left_cnt; ++sp;
+              );
+            );
+          )" rm.
+        37,$nb_prims,1,1 1,$nb_prims,1,1 f. "copy(i(#4,0,y),i(#0,0,i[#2,10*y + 9]),37); 0" rm. mv. 0 rm[1,3] mv. 1
+      fi
+    fi
+  }
+  if !$has_geom return fi
+
+  # Draw 3D object on each selected 2D image (single pass, restricted to projected 2D bounding box).
+  repeat $!-3 {
+    l[$>,-3,-2,-1] {
+      ns={0,s}
+      if $ns>4 sh[0] 0,2 target=-1 else target=0 fi
+      c_s={$target,s}
+
+      # Project 3D root AABB onto 2D image coordinates.
+      4,1,1,1 eval "
+        begin(
+          w_img = w#0; h_img = h#0;
+          x0 = ispercentage($2)?w_img*$2:$2;
+          y0 = ispercentage($3)?h_img*$3:$3;
+          z0 = $4;
+          const foc = $focale;
+          b0 = [ i[#2,0],i[#2,1],i[#2,2] ];
+          b1 = [ i[#2,3],i[#2,4],i[#2,5] ];
+          foc<=0?(
+            xmin = x0 + b0[0]; xmax = x0 + b1[0];
+            ymin = y0 + b0[1]; ymax = y0 + b1[1];
+            behind_all = 0; straddle = 0;
+          ):(
+            xmin = inf; ymin = inf; xmax = -inf; ymax = -inf;
+            behind_all = 1; straddle = 0;
+            repeat (8,c,
+              cx = (c&1)?b1[0]:b0[0];
+              cy = (c&2)?b1[1]:b0[1];
+              cz = (c&4)?b1[2]:b0[2];
+              dz = foc + cz + z0;
+              dz>1e-4?(
+                behind_all = 0;
+                px = x0 + foc*cx/dz;
+                py = y0 + foc*cy/dz;
+                xmin = min(xmin,px); xmax = max(xmax,px);
+                ymin = min(ymin,py); ymax = max(ymax,py);
+              ):(
+                straddle = 1;
+              );
+            );
+          );
+          copy(i[0],
+            behind_all?[ 1,1,0,0 ]:straddle?[ 0,0,w_img - 1,h_img - 1 ]:
+            [ max(0,int(floor(xmin)) - 2),max(0,int(floor(ymin)) - 2),
+              min(w_img - 1,int(ceil(xmax)) + 2),min(h_img - 1,int(ceil(ymax)) + 2) ]
+          );
+        );
+        0"
+      xmin={i(0)} ymin={i(1)} xmax={i(2)} ymax={i(3)} rm.
+
+      if $xmin<=$xmax" && "$ymin<=$ymax
+        if $c_s==1
+          bg_expr="RGB_bg = [ i,i,i ]; bg_a = 1;"
+          bg_samp="bg_sample(bx,by) = (sv = i(#0,bx,by,0,0,1,1); [ sv,sv,sv,255 ]);"
+          out_expr="hit_any?cut(mean(lerp(RGB_bg,accum_RGB + transp_rem*RGB_bg,glob_op)),0,255):i;"
+        elif $c_s==2
+          bg_expr="RGB_bg = [ i0,i0,i0 ]; bg_a = cut(i1/255,0,1);"
+          bg_samp="bg_sample(bx,by) = (sv = I(#0,bx,by,0,1,1); [ sv[0],sv[0],sv[0],sv[1] ]);"
+          out_expr="hit_any?( src_a = cut((1 - transp_rem)*glob_op,0,1);
+            out_a = src_a + bg_a*(1 - src_a);
+            out_RGB = out_a>1e-6?(glob_op*accum_RGB + bg_a*(1 - src_a)*RGB_bg)/out_a:RGB_bg;
+            [ cut(mean(out_RGB),0,255),cut(255*out_a,0,255) ]):I;"
+        elif $c_s==3
+          bg_expr="RGB_bg = I; bg_a = 1;"
+          bg_samp="bg_sample(bx,by) = (tbx = bx; tby = by;
+            [ i(#0,tbx,tby,0,0,1,1),i(#0,tbx,tby,0,1,1,1),i(#0,tbx,tby,0,2,1,1),255 ]);"
+          out_expr="hit_any?cut(lerp(RGB_bg,accum_RGB + transp_rem*RGB_bg,glob_op),0,255):I;"
+        else
+          bg_expr="RGB_bg = [ i0,i1,i2 ]; bg_a = cut(i3/255,0,1);"
+          bg_samp="bg_sample(bx,by) = I(#0,bx,by,0,1,1);"
+          out_expr="hit_any?( src_a = cut((1 - transp_rem)*glob_op,0,1);
+            out_a = src_a + bg_a*(1 - src_a);
+            out_RGB = out_a>1e-6?(glob_op*accum_RGB + bg_a*(1 - src_a)*RGB_bg)/out_a:RGB_bg;
+            [ cut(out_RGB,0,255),cut(255*out_a,0,255) ]):I;"
+        fi
+
+        w_orig={0,w} h_orig={0,h}
+        +crop[$target] $xmin,$ymin,$xmax,$ymax
+        f. "
+          begin(
+            const orig_x0 = ispercentage($2)?$w_orig*$2:$2;
+            const orig_y0 = ispercentage($3)?$h_orig*$3:$3;
+            const x0 = orig_x0 - $xmin;
+            const y0 = orig_y0 - $ymin;
+            const z0 = $4;
+            const glob_op = $5;
+            const flat_unlit = ($rmode<=2);
+            const cast_shadows = ($rmode>=4);
+            const smooth_normals = ($rmode>=5);
+            const is_double_sided = $is_double_sided;
+            const focale = $focale;
+            const max_bounces = $9;
+            const refl_coef = $10;
+            const ior = $11;
+            const shadow_soft = $12;
+            const shadow_samples = (shadow_soft>0?cut(int(4 + 48*shadow_soft),4,16):1);
+            const spec_light = $specl;
+            const spec_shin = $specs;
+            const spec_exp = 4 + 40*spec_shin;
+
+            bb_min = [ i[#2,0],i[#2,1],i[#2,2] ];
+            bb_max = [ i[#2,3],i[#2,4],i[#2,5] ];
+            scene_r = max(1,0.5*norm(bb_max - bb_min));
+            eps = 1e-4*scene_r;
+            z_ortho = min(-z0,bb_min[2]) - scene_r;
+            z_bg = bb_max[2] + 0.5*scene_r;
+            P_light = [ $13 - orig_x0,$14 - orig_y0,$15 - z0 ];
+            last_occ = -1;
+            bvh_st = vector64(0);
+            ray_st = vector176(0);
+          );
+
+          safe_inv(v) = (abs(v)<1e-12?(v<0?-1e12:1e12):1/v);
+
+          sample_tex(off_d,tw,th,ts,u,v) = (
+            tuc = cut(u,0,max(0,tw - 1));
+            tvc = cut(v,0,max(0,th - 1));
+            tx0 = int(tuc); ty0 = int(tvc);
+            tx1 = min(tw - 1,tx0 + 1); ty1 = min(th - 1,ty0 + 1);
+            tfx = tuc - tx0; tfy = tvc - ty0;
+            tw00 = (1 - tfx)*(1 - tfy); tw10 = tfx*(1 - tfy);
+            tw01 = (1 - tfx)*tfy;       tw11 = tfx*tfy;
+            tp00 = off_d + ty0*tw + tx0; tp10 = off_d + ty0*tw + tx1;
+            tp01 = off_d + ty1*tw + tx0; tp11 = off_d + ty1*tw + tx1;
+            tpl = tw*th;
+            bilerp(oc) = tw00*i[#3,tp00 + oc] + tw10*i[#3,tp10 + oc] + tw01*i[#3,tp01 + oc] + tw11*i[#3,tp11 + oc];
+            ts==1?( tval = bilerp(0); [ tval,tval,tval,255 ];
+            ):ts==2?( tval = bilerp(0); [ tval,tval,tval,bilerp(tpl) ];
+            ):ts==3?( [ bilerp(0),bilerp(tpl),bilerp(2*tpl),255 ];
+            ):[ bilerp(0),bilerp(tpl),bilerp(2*tpl),bilerp(3*tpl) ];
+          );
+
+          intersect_aabb(O,invD,nb,t_limit) = (
+            t0x = (i[#2,nb] - O[0])*invD[0]; t1x = (i[#2,nb + 3] - O[0])*invD[0];
+            t0y = (i[#2,nb + 1] - O[1])*invD[1]; t1y = (i[#2,nb + 4] - O[1])*invD[1];
+            t0z = (i[#2,nb + 2] - O[2])*invD[2]; t1z = (i[#2,nb + 5] - O[2])*invD[2];
+            tmin = max(min(t0x,t1x),min(t0y,t1y),min(t0z,t1z),0);
+            tmax = min(max(t0x,t1x),max(t0y,t1y),max(t0z,t1z),t_limit);
+            tmax>=tmin?tmin:inf;
+          );
+
+          intersect_sphere(O,D,C,rad) = (
+            L = C - O;
+            tca = dot(L,D);
+            D2 = dot(L,L) - tca*tca;
+            R2 = rad*rad;
+            D2>R2?inf:(
+              thc = sqrt(R2 - D2);
+              t0 = tca - thc;
+              t1 = tca + thc;
+              t0>eps?t0:(t1>eps?t1:inf);
+            );
+          );
+
+          intersect_tri(O,D,P0,E1,E2,allow_back) = (
+            pvec = cross(D,E2);
+            det = dot(E1,pvec);
+            (abs(det)<1e-8 || (!allow_back && det<=0))?inf:(
+              inv_det = 1/det;
+              tvec = O - P0;
+              bu = dot(tvec,pvec)*inv_det;
+              (bu<0 || bu>1)?inf:(
+                qvec = cross(tvec,E1);
+                bv = dot(D,qvec)*inv_det;
+                (bv<0 || bu + bv>1)?inf:(
+                  t = dot(E2,qvec)*inv_det;
+                  t>eps?t:inf;
+                );
+              );
+            );
+          );
+
+          test_shadow_prim(q_idx) = (
+            qb = 37*(q_idx);
+            i[#1,qb + 16]>1e-4?(
+              tq = i[#1,qb];
+              tq==3?(
+                P0 = [ i[#1,qb+1],i[#1,qb+2],i[#1,qb+3] ];
+                E1 = [ i[#1,qb+4],i[#1,qb+5],i[#1,qb+6] ];
+                E2 = [ i[#1,qb+7],i[#1,qb+8],i[#1,qb+9] ];
+                intersect_tri(O_sh,L_j,P0,E1,E2,1);
+              ):tq==5?(
+                Pc = [ i[#1,qb+1],i[#1,qb+2],i[#1,qb+3] ];
+                intersect_sphere(O_sh,L_j,Pc,i[#1,qb+4]);
+              ):inf;
+            ):inf;
+          );
+
+          push_ray(rO,rD,rthr,rbnc,rrefl,rtr,rins) = (
+            (rsp<16 && rthr>1e-3)?(
+              prb = 11*rsp;
+              ray_st[prb] = rO[0]; ray_st[prb+1] = rO[1]; ray_st[prb+2] = rO[2];
+              ray_st[prb+3] = rD[0]; ray_st[prb+4] = rD[1]; ray_st[prb+5] = rD[2];
+              ray_st[prb+6] = rthr; ray_st[prb+7] = rbnc; ray_st[prb+8] = rrefl;
+              ray_st[prb+9] = rtr; ray_st[prb+10] = rins;
+              ++rsp;
+            );
+            0;
+          );
+          "$bg_samp"
+          "$bg_expr"
+
+          focale>0?(
+            O_cur = [ 0,0,-focale - z0 ];
+            D_cur = [ x - x0,y - y0,focale ];
+            D_cur/=norm(D_cur);
+           ):(
+            O_cur = [ x - x0,y - y0,z_ortho ];
+            D_cur = [ 0,0,1 ];
+           );
+
+          accum_RGB = [ 0,0,0 ];
+          transp_rem = 0;
+          hit_any = 0;
+          rsp = 1;
+          ray_st[0] = O_cur[0]; ray_st[1] = O_cur[1]; ray_st[2] = O_cur[2];
+          ray_st[3] = D_cur[0]; ray_st[4] = D_cur[1]; ray_st[5] = D_cur[2];
+          ray_st[6] = 1; ray_st[7] = 0; ray_st[8] = 0; ray_st[9] = 0; ray_st[10] = 0;
+
+          while (rsp>0,
+            --rsp;
+            rb_s = 11*rsp;
+            O_cur = [ ray_st[rb_s],ray_st[rb_s+1],ray_st[rb_s+2] ];
+            D_cur = [ ray_st[rb_s+3],ray_st[rb_s+4],ray_st[rb_s+5] ];
+            throughput = ray_st[rb_s+6];
+            bounce = ray_st[rb_s+7];
+            is_refl = ray_st[rb_s+8];
+            from_transp = ray_st[rb_s+9];
+            inside = ray_st[rb_s+10];
+            invD = [ safe_inv(D_cur[0]),safe_inv(D_cur[1]),safe_inv(D_cur[2]) ];
+            p_min = -1;
+            t_min = inf;
+            bsp = 0;
+            allow_back_ray = (is_double_sided || (bounce>0 && (ior>1 || is_refl)));
+            !isinf(intersect_aabb(O_cur,invD,0,t_min))?(bvh_st[0] = 0; bsp = 1);
+
+            while (bsp>0,
+              --bsp;
+              nid = bvh_st[bsp];
+              nb = 8*nid;
+              val = i[#2,nb + 7];
+              val>0?(
+                start = i[#2,nb + 6];
+                for (p = start, p<start + val, ++p,
+                  pb = 37*p;
+                  tp = i[#1,pb];
+                  tp==3?(
+                    P0 = [ i[#1,pb+1],i[#1,pb+2],i[#1,pb+3] ];
+                    E1 = [ i[#1,pb+4],i[#1,pb+5],i[#1,pb+6] ];
+                    E2 = [ i[#1,pb+7],i[#1,pb+8],i[#1,pb+9] ];
+                    t = intersect_tri(O_cur,D_cur,P0,E1,E2,allow_back_ray);
+                  ):tp==5?(
+                    Pc = [ i[#1,pb+1],i[#1,pb+2],i[#1,pb+3] ];
+                    t = intersect_sphere(O_cur,D_cur,Pc,i[#1,pb+4]);
+                  ):(t = inf; 0);
+                  t<t_min?(t_min = t; p_min = p);
+                );
+              ):(
+                lid = i[#2,nb + 6];
+                rid = -val;
+                lb = 8*lid; rb = 8*rid;
+                tl = intersect_aabb(O_cur,invD,lb,t_min);
+                tr = intersect_aabb(O_cur,invD,rb,t_min);
+                !isinf(tl) && !isinf(tr)?(
+                  tl<=tr?(
+                    bvh_st[bsp] = rid; ++bsp;
+                    bvh_st[bsp] = lid; ++bsp;
+                  ):(
+                    bvh_st[bsp] = lid; ++bsp;
+                    bvh_st[bsp] = rid; ++bsp;
+                  );
+                ):!isinf(tl)?(
+                  bvh_st[bsp] = lid; ++bsp;
+                ):!isinf(tr)?(
+                  bvh_st[bsp] = rid; ++bsp;
+                );
+              );
+            );
+
+            isinf(t_min)?(
+              bounce>0?(
+                (ior<=1 && from_transp)?(
+                  transp_rem+=throughput;
+                  0;
+                ):(ior>1 && from_transp && D_cur[2]>1e-4)?(
+                  focale>0?(
+                    t_bg = max(0,(z_bg - O_cur[2])/D_cur[2]);
+                    P_bg = O_cur + t_bg*D_cur;
+                    dz_bg = focale + P_bg[2] + z0;
+                    dz_bg>1e-4?(
+                      RGBA_bg = bg_sample(orig_x0 + focale*P_bg[0]/dz_bg,orig_y0 + focale*P_bg[1]/dz_bg);
+                    ):(
+                      RGBA_bg = [ RGB_bg,255*bg_a ];
+                    );
+                    0;
+                  ):(
+                    t_bg = max(scene_r,(z_bg - O_cur[2])/D_cur[2]);
+                    P_bg = O_cur + t_bg*D_cur;
+                    RGBA_bg = bg_sample(orig_x0 + P_bg[0],orig_y0 + P_bg[1]);
+                    0;
+                  );
+                  ba_r = cut(RGBA_bg[3]/255,0,1);
+                  accum_RGB+=throughput*ba_r*[ RGBA_bg[0],RGBA_bg[1],RGBA_bg[2] ];
+                  transp_rem+=throughput*(1 - ba_r);
+                  0;
+                ):(
+                  accum_RGB+=throughput*bg_a*RGB_bg;
+                  transp_rem+=throughput*(1 - bg_a);
+                  0;
+                );
+              );
+              0;
+            ):(
+              hit_any = 1;
+              P_hit = O_cur + t_min*D_cur;
+              pb = 37*p_min;
+              tp = i[#1,pb];
+              tp==3?(
+                N_geom = [ i[#1,pb+10],i[#1,pb+11],i[#1,pb+12] ];
+                has_tex = i[#1,pb+26];
+                (smooth_normals || has_tex)?(
+                  P0 = [ i[#1,pb+1],i[#1,pb+2],i[#1,pb+3] ];
+                  E1 = [ i[#1,pb+4],i[#1,pb+5],i[#1,pb+6] ];
+                  E2 = [ i[#1,pb+7],i[#1,pb+8],i[#1,pb+9] ];
+                  pvec = cross(D_cur,E2);
+                  det = dot(E1,pvec);
+                  abs(det)>1e-12?(
+                    inv_det = 1/det;
+                    tvec = O_cur - P0;
+                    bu = cut(dot(tvec,pvec)*inv_det,0,1);
+                    bv = cut(dot(cross(tvec,E1),D_cur)*inv_det,0,1 - bu);
+                    bw = 1 - bu - bv;
+                  ):(
+                    bu = 0; bv = 0; bw = 1;
+                  );
+                );
+                smooth_normals?(
+                  N0 = [ i[#1,pb+17],i[#1,pb+18],i[#1,pb+19] ];
+                  N1 = [ i[#1,pb+20],i[#1,pb+21],i[#1,pb+22] ];
+                  N2 = [ i[#1,pb+23],i[#1,pb+24],i[#1,pb+25] ];
+                  N_hit = bw*N0 + bu*N1 + bv*N2;
+                  nn = norm(N_hit);
+                  N_hit = nn>1e-12?N_hit/nn:N_geom;
+                ):(
+                  N_hit = N_geom;
+                );
+              ):(
+                has_tex = 0;
+                Pc = [ i[#1,pb+1],i[#1,pb+2],i[#1,pb+3] ];
+                N_geom = P_hit - Pc;
+                N_geom/=norm(N_geom);
+                N_hit = N_geom;
+              );
+              entering = !inside;
+              dot(N_geom,D_cur)>0?(N_geom = -N_geom; N_hit = -N_hit);
+              dot(N_hit,N_geom)<0?(N_hit = N_geom);
+
+              alpha_mat = i[#1,pb+16];
+              has_tex?(
+                u_tex = bw*i[#1,pb+27] + bu*i[#1,pb+29] + bv*i[#1,pb+31];
+                v_tex = bw*i[#1,pb+28] + bu*i[#1,pb+30] + bv*i[#1,pb+32];
+                off_d = i[#1,pb+33];
+                tw = i[#1,pb+34]; th = i[#1,pb+35]; ts = i[#1,pb+36];
+                RGBA_t = sample_tex(off_d,tw,th,ts,u_tex,v_tex);
+                RGB_mat = [ RGBA_t[0],RGBA_t[1],RGBA_t[2] ];
+                alpha_mat*=cut(RGBA_t[3]/255,0,1);
+                0;
+              ):(
+                RGB_mat = [ i[#1,pb+13],i[#1,pb+14],i[#1,pb+15] ];
+                0;
+              );
+
+              RGB_lit = RGB_mat;
+              !flat_unlit && alpha_mat>1e-4?(
+                V_l = P_light - P_hit;
+                dist_l = norm(V_l);
+                L_dir = V_l / max(1e-8,dist_l);
+                vis = (dot(N_geom,L_dir)>0);
+
+                (cast_shadows && vis)?(
+                  # BVH-accelerated hard/soft shadow rays with shadow cache.
+                  O_sh = P_hit + eps*N_geom;
+                  cur_sh_samples = (bounce==0?shadow_samples:1);
+                  vis_acc = 0;
+                  cur_occ = (bounce==0?last_occ:-1);
+                  (bounce==0 && shadow_soft>0)?(
+                    up_l = abs(L_dir[2])<0.9?[ 0,0,1 ]:[ 1,0,0 ];
+                    T_l = cross(up_l,L_dir);
+                    T_l/=max(1e-8,norm(T_l));
+                    B_l = cross(L_dir,T_l);
+                    t_ign = 0.06711056*(x + $xmin + 17*bounce) + 0.00583715*(y + $ymin + 31*bounce);
+                    t_ign-=floor(t_ign);
+                    t_ign2 = 52.9829189*t_ign;
+                    phi0 = 6.2831853*(t_ign2 - floor(t_ign2));
+                  );
+
+                  repeat (cur_sh_samples,sh_i,
+                    (bounce==0 && shadow_soft>0)?(
+                      r_s = sqrt((sh_i + 0.5)/cur_sh_samples);
+                      ang_s = phi0 + sh_i*2.39996323;
+                      L_j = L_dir + shadow_soft*r_s*(cos(ang_s)*T_l + sin(ang_s)*B_l);
+                      L_j/=norm(L_j);
+                    ):(
+                      L_j = L_dir;
+                    );
+
+                    dot(N_geom,L_j)>0?(
+                      tr_sh = 1;
+                      (cur_occ>=0 && cur_occ!=p_min)?(
+                        test_shadow_prim(cur_occ)<dist_l?(
+                          aq = i[#1,37*cur_occ + 16];
+                          aq>=0.999?(tr_sh = 0):(tr_sh*=(1 - aq));
+                        );
+                      );
+
+                      tr_sh>1e-3?(
+                        invL = [ safe_inv(L_j[0]),safe_inv(L_j[1]),safe_inv(L_j[2]) ];
+                        bsp = 0;
+                        !isinf(intersect_aabb(O_sh,invL,0,dist_l))?(bvh_st[0] = 0; bsp = 1);
+
+                        while (bsp>0 && tr_sh>1e-3,
+                          --bsp;
+                          nid = bvh_st[bsp];
+                          nb = 8*nid;
+                          val = i[#2,nb + 7];
+                          val>0?(
+                            start = i[#2,nb + 6];
+                            for (q = start, q<start + val, ++q,
+                              q!=cur_occ?(
+                                test_shadow_prim(q)<dist_l?(
+                                  aq = i[#1,37*q + 16];
+                                  aq>=0.999?(tr_sh = 0; cur_occ = q; break()):(tr_sh*=(1 - aq));
+                                );
+                              );
+                            );
+                          ):(
+                            lid = i[#2,nb + 6];
+                            rid = -val;
+                            lb = 8*lid; rb = 8*rid;
+                            !isinf(intersect_aabb(O_sh,invL,lb,dist_l))?(bvh_st[bsp] = lid; ++bsp);
+                            !isinf(intersect_aabb(O_sh,invL,rb,dist_l))?(bvh_st[bsp] = rid; ++bsp);
+                          );
+                        );
+                      );
+                      vis_acc+=(1 - tr_sh);
+                      tr_sh>1e-3?(cur_occ = -1);
+                    ):(
+                      ++vis_acc;
+                    );
+                  );
+                  bounce==0?(last_occ = cur_occ);
+                  vis = 1 - vis_acc/cur_sh_samples;
+                );
+
+                # Blinn-Phong shading.
+                RGB_lit = 0.22*RGB_mat;
+                vis>0?(
+                  diff = max(0,dot(N_hit,L_dir));
+                  H_vec = L_dir - D_cur;
+                  H_vec/=max(1e-8,norm(H_vec));
+                  spec = max(0,dot(N_hit,H_vec))^spec_exp;
+                  RGB_lit+=vis*(0.78*diff*RGB_mat + 255*spec_light*spec*[ 1,1,1 ]);
+                );
+              );
+
+              # Transparency, Snell/Fresnel refraction or iterative reflection.
+              alpha_mat<0.999?(
+                ior<=1?(
+                  accum_RGB+=throughput*alpha_mat*RGB_lit;
+                  w_next = throughput*(1 - alpha_mat);
+                  bounce<max_bounces?(
+                    O_next = P_hit + 2*eps*D_cur;
+                    push_ray(O_next,D_cur,w_next,bounce + 1,0,1,inside);
+                  ):(
+                    transp_rem+=w_next;
+                  );
+                  0;
+                ):(
+                  cos_i = cut(-dot(D_cur,N_hit),0,1);
+                  eta = entering?(1/ior):ior;
+                  r0 = (1 - ior)/(1 + ior);
+                  r0 = r0*r0;
+                  F = r0 + (1 - r0)*((1 - cos_i)^5);
+                  k_snell = 1 - eta*eta*(1 - cos_i*cos_i);
+                  k_snell<0?(F = 1);
+                  accum_RGB+=throughput*(1 - F)*alpha_mat*RGB_lit;
+
+                  bounce<max_bounces?(
+                    w_r = throughput*F;
+                    w_t = (k_snell>=0)?throughput*(1 - F)*(1 - alpha_mat):0;
+                    O_r = P_hit + eps*N_geom;
+                    D_r = D_cur - 2*dot(D_cur,N_hit)*N_hit;
+                    dot(D_r,N_geom)<=0?(D_r = D_cur - 2*dot(D_cur,N_geom)*N_geom);
+                    D_r/=norm(D_r);
+
+                    w_t>1e-3?(
+                      O_t = P_hit - eps*N_geom;
+                      D_t = eta*D_cur + (eta*cos_i - sqrt(k_snell))*N_hit;
+                      dot(D_t,N_geom)>=0?(
+                        cos_g = cut(-dot(D_cur,N_geom),0,1);
+                        kg = 1 - eta*eta*(1 - cos_g*cos_g);
+                        D_t = kg>=0?(eta*D_cur + (eta*cos_g - sqrt(kg))*N_geom):D_cur;
+                      );
+                      D_t/=norm(D_t);
+                      w_r>=w_t?(
+                        push_ray(O_t,D_t,w_t,bounce + 1,1,1,!inside);
+                        push_ray(O_r,D_r,w_r,bounce + 1,1,0,inside);
+                      ):(
+                        push_ray(O_r,D_r,w_r,bounce + 1,1,0,inside);
+                        push_ray(O_t,D_t,w_t,bounce + 1,1,1,!inside);
+                      );
+                      0;
+                    ):(
+                      push_ray(O_r,D_r,w_r,bounce + 1,1,0,inside);
+                      0;
+                    );
+                  ):(
+                    accum_RGB+=throughput*(1 - alpha_mat)*bg_a*RGB_bg;
+                    transp_rem+=throughput*(1 - alpha_mat)*(1 - bg_a);
+                    0;
+                  );
+                );
+                0;
+              ):(
+                k_r = (bounce<max_bounces)?refl_coef:0;
+                accum_RGB+=throughput*(1 - k_r)*RGB_lit;
+                k_r>1e-4?(
+                  O_r = P_hit + eps*N_geom;
+                  D_r = D_cur - 2*dot(D_cur,N_hit)*N_hit;
+                  dot(D_r,N_geom)<=0?(D_r = D_cur - 2*dot(D_cur,N_geom)*N_geom);
+                  D_r/=norm(D_r);
+                  push_ray(O_r,D_r,throughput*k_r,bounce + 1,1,0,inside);
+                );
+                0;
+              );
+              0;
+            );
+          );
+
+          "$out_expr"
+        "
+        j[$target] .,$xmin,$ymin
+        rm.
+      fi
+      if $ns>4 rm. fi
+    }
+  }
+  rm[-3--1]
+
+
 #@cli rv3d : eq. to 'reverse3d'.
 rv3d :
   _gmic_s="$?" v + _reverse3d
@@ -27676,6 +29087,1008 @@ _sierpinski3d :
                  {($10+$13)/2},{($11+$14)/2},{($12+$15)/2},\
                  ${13-15},\
                  {$16-1}
+
+#@cli simplify3d: _tolerance>=0,_preserve_boundaries={ 0 | 1 },_preserve_colors={ 0 | 1 },_uv_tolerance>=0
+#@cli : Simplify selected 3D meshes by quadric-error edge collapse (Garland-Heckbert).
+#@cli : 'tolerance' is a percentage of the bounding box diagonal of each mesh, so the simplification does not depend \
+# on the scale of the object. Collapses are performed (cheapest first) while the accumulated quadric error \
+# of the merged vertex stays below this tolerance, i.e. while the new vertex remains close to the planes of all \
+# the original triangles it replaces. This bound is conservative: the actual geometric deviation is usually smaller.
+#@cli : 'preserve_boundaries' keeps the borders of open meshes in place, 'preserve_colors' keeps the frontiers \
+# between triangles of different color/opacity.
+#@cli : Triangles and quadrangles (the latter are split into 2 triangles along their shortest diagonal) having a plain \
+# RGB color or a texture, and a plain opacity, are simplified. Other primitives (points, segments, spheres, \
+# textured primitives with a textured opacity) are kept unchanged, as well as the vertices they use.
+#@cli : Duplicated vertices are merged beforehand.
+#@cli : Textured primitives are simplified without visible loss: texture seams and frontiers between different \
+# textures are always preserved (as 'preserve_boundaries' does for borders), and the (u,v) coordinates are \
+# extrapolated face by face when a vertex moves. An edge collapse is accepted only if the (u,v) coordinates \
+# given by neighbor faces to the merged vertex stay consistent, within 'uv_tolerance' (in pixels of the texture).
+#@cli : Flat textured areas are thus fully simplified, while curved areas with a varying texture mapping are kept.
+#@cli : Textures shared with a primitive that is not simplified (e.g. a textured segment) are left unchanged.
+#@cli : Output (u,v) coordinates are rounded to integers.
+#@cli : Default values: 'tolerance=0.5', 'preserve_boundaries=1', 'preserve_colors=1' and 'uv_tolerance=0.5'.
+#@cli : $ gmic3d simplify3d 0.5
+simplify3d: check "isnum(${1=0.5}) && $1>=0 && isint(${2=1}) && isint(${3=1}) && isnum(${4=0.5}) && $4>=0"
+  e[^-1] "Simplify 3D mesh$? using quadric-error edge collapse, with tolerance $1."
+  foreach {
+    s3d # [0]=header, [1]=sizes, [2]=vertices, [3]=primitives, [4]=colors, [5]=opacities.
+    # [6..9] = output buffers
+    # (up to 2x larger than the inputs for primitives/colors/opacities, as quadrangles become 2 triangles).
+    1,{h#2},1,1,0
+    1,{2*h#3+8},1,1,0
+    1,{2*h#4+8},1,1,0
+    1,{2*h#5+8},1,1,0
+    (0,0,0,0)              # [10] = lengths of the output buffers.
+    size_v1:=i[#1,0]+1
+    size_v3:=3*i[#1,0]+3
+    size_v10:=10*i[#1,0]+10
+    size_vhash:=2*i[#1,0]+1
+    size_p1:=i[#1,1]+1
+    size_t1:=2*i[#1,1]+2
+    size_t2:=4*i[#1,1]+4
+    size_t3:=6*i[#1,1]+6
+    size_t6:=12*i[#1,1]+12
+    size_heap:=12*i[#1,1]+1026
+
+    # The whole algorithm is a single math-parser expression operating on the 6 vectors produced by split3d:
+    #   [#1] = sizes, [#2] = vertices, [#3] = primitives, [#4] = colors, [#5] = opacities,
+    #   [#6..#9] = output vertices / primitives / colors / opacities, [#10] = lengths of the output buffers.
+    # Main data structures (global arrays, since functions cannot receive vectors as arguments):
+    #   coords .......... vertex coordinates, normalized so that the bounding box diagonal is 1.
+    #   tri_* ........... triangles (quadrangles are split in two), with color and opacity copied from their primitive.
+    #                     tri_tex = index of the primitive owning the texture (-1 if plain color),
+    #                     tri_uv = (u,v) of the 3 corners (texture coordinates belong to the triangle corners,
+    #                     not to the vertices, so welding vertices by position is lossless).
+    #   list_* .......... for each vertex, a linked list of the triangles using it.
+    #   quadric ......... for each vertex, its 4x4 symmetric error quadric (10 values).
+    #   heap_* .......... priority queue of candidate edge collapses (lazy deletion with version numbers).
+    #   state ........... scalar state shared by the functions (see the *_SIZE / TOP_* / BEST_* / UV_* indices).
+    #   new_uv .......... (u,v) that each triangle around a collapsing edge gets at the merged vertex.
+    # Steps: 1. parse primitives, 2. normalize and weld duplicated vertices, 3. build adjacency and quadrics,
+    #        4. collapse edges by increasing cost while the cost stays below the tolerance, 5. write the result.
+    eval "
+      const tolerance = $1%;
+      const preserve_boundaries = $2;
+      const preserve_colors = $3;
+      const uv_tolerance = $4;
+      nb_vertices = i[#1,0];
+      nb_prims = i[#1,1];
+
+      coords = vector(#$size_v3);
+      repeat (3*nb_vertices,index,coords[index] = i[#2,index]);
+
+      prim_offset = vector(#$size_p1);
+      prim_type = vector(#$size_p1);
+      prim_first_tri = vector(#$size_p1);
+      prim_is_quad = vector(#$size_p1);
+      prim_cand = vector(#$size_p1);
+      tex_root = vector(#$size_p1);
+      tex_blocked = vector(#$size_p1);
+      tex_holder = vector(#$size_p1);
+      material_offset = vector(#$size_p1);
+      material_length = vector(#$size_p1);
+      opacity_offset = vector(#$size_p1);
+      opacity_length = vector(#$size_p1);
+      prim_pos = material_pos = opacity_pos = nb_tris = 0;
+      shared_tail = 0;
+      has_tex = 0;
+
+      material_len(pos) = (
+        (i[#4,pos]==-128)?((i[#4,pos + 2]==0)?4:4 + i[#4,pos + 1]*i[#4,pos + 2]*i[#4,pos + 3]):3
+      );
+      opacity_len(pos) = (
+        (i[#5,pos]==-128)?((i[#5,pos + 2]==0)?4 : 4 + i[#5,pos + 1]*i[#5,pos + 2]*i[#5,pos + 3]) : 1
+      );
+      nb_vertex_indices(n) = (
+        (n==1)?1 : ((n==2)?2 : ((n==3)?3 : ((n==4)?4 :
+        ((n==5)?2 : ((n==6)?2 : ((n==9)?3 : ((n==12)?4 : 0)))))))
+      );
+      dist2(vertex_a,vertex_b) = (
+        (coords[3*vertex_a] - coords[3*vertex_b]) ^ 2 +
+        (coords[3*vertex_a + 1] - coords[3*vertex_b + 1]) ^ 2 +
+        (coords[3*vertex_a + 2] - coords[3*vertex_b + 2]) ^ 2
+      );
+
+      for (prim = 0, prim<nb_prims, ++prim, (
+        prim_n = i[#3,prim_pos];
+        prim_offset[prim] = prim_pos;
+        prim_type[prim] = prim_n;
+        material_offset[prim] = material_pos;
+        mat_len = material_len(material_pos);
+        material_length[prim] = mat_len;
+        opacity_offset[prim] = opacity_pos;
+        opa_len = opacity_len(opacity_pos);
+        opacity_length[prim] = opa_len;
+        tex_r = -1;
+        if (i[#4,material_pos]==-128, (
+          if (i[#4,material_pos + 2]==0, (
+            ref_prim = i[#4,material_pos + 1];
+            shared_tail = i[#4,material_pos + 3];
+            tex_r = -2;
+            if (ref_prim>=0 && ref_prim<prim, if (tex_root[ref_prim]>=0, tex_r = tex_root[ref_prim]))
+          ), tex_r = prim)
+        ));
+        tex_root[prim] = tex_r;
+        prim_cand[prim] = (
+          (mat_len==3 && opa_len==1 && (prim_n==3 || prim_n==4)) ||
+          (tex_r>=0 && opa_len==1 && (prim_n==9 || prim_n==12))
+        );
+        if (tex_r>=0 && tex_r != prim && !prim_cand[prim], tex_blocked[tex_r] = 1);
+        prim_pos+=prim_n + 1;
+        material_pos+=mat_len;
+        opacity_pos+=opa_len
+      ));
+
+      for (prim = 0, prim<nb_prims, ++prim, (
+        prim_first_tri[prim] = -1;
+        prim_is_quad[prim] = 0;
+        if (prim_cand[prim] && !(tex_root[prim]>=0 && tex_blocked[tex_root[prim]]), (
+          prim_first_tri[prim] = nb_tris;
+          prim_is_quad[prim] = (prim_type[prim]==4 || prim_type[prim]==12);
+          nb_tris+=1 + prim_is_quad[prim]
+        ))
+      ));
+
+      tri_vertices = vector$size_t3();
+      tri_alive = vector$size_t1();
+      tri_color = vector$size_t3();
+      tri_opacity = vector$size_t1();
+      tri_tex = vector$size_t1();
+      tri_uv = vector$size_t6();
+      split_idx = vector6();
+      for (prim = 0, prim<nb_prims, ++prim, (
+        tri = prim_first_tri[prim];
+        if (tri>=0, (
+          is_q = prim_is_quad[prim];
+          vpos = prim_offset[prim] + 1;
+          upos = vpos + 3 + is_q;
+          tex_r = tex_root[prim];
+          if (tex_r>=0, has_tex = 1);
+          if (is_q, (
+            diag_02 = dist2(i[#3,vpos],i[#3,vpos + 2]);
+            diag_13 = dist2(i[#3,vpos + 1],i[#3,vpos + 3]);
+            if (diag_02<=diag_13, (
+              split_idx[0] = 0; split_idx[1] = 1; split_idx[2] = 2;
+              split_idx[3] = 0; split_idx[4] = 2; split_idx[5] = 3
+            ), (
+              split_idx[0] = 0; split_idx[1] = 1; split_idx[2] = 3;
+              split_idx[3] = 1; split_idx[4] = 2; split_idx[5] = 3
+            ))
+          ), (split_idx[0] = 0; split_idx[1] = 1; split_idx[2] = 2));
+          for (sub_tri = 0, sub_tri<=is_q, ++sub_tri, (
+            sub = tri + sub_tri;
+            for (corner = 0, corner<3, ++corner, (
+              idx = split_idx[3*sub_tri + corner];
+              tri_vertices[3*sub + corner] = i[#3,vpos + idx];
+              if (tex_r>=0, (
+                tri_uv[6*sub + 2*corner] = i[#3,upos + 2*idx];
+                tri_uv[6*sub + 2*corner + 1] = i[#3,upos + 2*idx + 1]
+              ), tri_color[3*sub + corner] = i[#4,material_offset[prim] + corner])
+            ));
+            tri_tex[sub] = tex_r;
+            tri_opacity[sub] = i[#5,opacity_offset[prim]];
+            tri_alive[sub] = 1
+          ))
+        ))
+      ));
+
+      bbox_min_x = 1e30;
+      bbox_min_y = 1e30;
+      bbox_min_z = 1e30;
+      bbox_max_x = -1e30;
+      bbox_max_y = -1e30;
+      bbox_max_z = -1e30;
+      for (vertex = 0, vertex<nb_vertices, ++vertex, (
+        bbox_min_x = min(bbox_min_x,coords[3*vertex]);
+        bbox_min_y = min(bbox_min_y,coords[3*vertex + 1]);
+        bbox_min_z = min(bbox_min_z,coords[3*vertex + 2]);
+        bbox_max_x = max(bbox_max_x,coords[3*vertex]);
+        bbox_max_y = max(bbox_max_y,coords[3*vertex + 1]);
+        bbox_max_z = max(bbox_max_z,coords[3*vertex + 2])
+      ));
+      if (nb_vertices==0,
+        (bbox_min_x = 0; bbox_min_y = 0; bbox_min_z = 0; bbox_max_x = 0; bbox_max_y = 0; bbox_max_z = 0));
+      bbox_diag = sqrt((bbox_max_x - bbox_min_x) ^ 2 + (bbox_max_y - bbox_min_y) ^ 2 + (bbox_max_z - bbox_min_z) ^ 2);
+      if (bbox_diag<=0, bbox_diag = 1);
+      center_x = (bbox_min_x + bbox_max_x) / 2;
+      center_y = (bbox_min_y + bbox_max_y) / 2;
+      center_z = (bbox_min_z + bbox_max_z) / 2;
+      for (vertex = 0, vertex<nb_vertices, ++vertex,
+        (
+          coords[3*vertex] = (coords[3*vertex] - center_x) / bbox_diag;
+          coords[3*vertex + 1] = (coords[3*vertex + 1] - center_y) / bbox_diag;
+          coords[3*vertex + 2] = (coords[3*vertex + 2] - center_z) / bbox_diag
+        ));
+
+      same_position(vertex_a,vertex_b) = (
+        abs(coords[3*vertex_a] - coords[3*vertex_b])<weld_tolerance &&
+        abs(coords[3*vertex_a + 1] - coords[3*vertex_b + 1])<weld_tolerance &&
+        abs(coords[3*vertex_a + 2] - coords[3*vertex_b + 2])<weld_tolerance
+      );
+
+      hash_size = 2*nb_vertices + 1;
+      hash_table = vector$size_vhash();
+      for (index = 0, index<hash_size, ++index, hash_table[index] = -1);
+      vertex_rep = vector$size_v1();
+      weld_tolerance = 1e-7;
+      for (vertex = 0, vertex<nb_vertices, ++vertex, (
+        cell_x = round(coords[3*vertex] / weld_tolerance);
+        cell_y = round(coords[3*vertex + 1] / weld_tolerance);
+        cell_z = round(coords[3*vertex + 2] / weld_tolerance);
+        slot = abs(cell_x*73856093 + cell_y*19349663 + cell_z*83492791) % hash_size;
+        found = -1;
+        searching = 1;
+        while (searching, (
+          occupant = hash_table[slot];
+          if (occupant<0, searching = 0, (
+            if (same_position(occupant, vertex),
+              (found = occupant; searching = 0), slot = (slot + 1) % hash_size)
+          ))
+        ));
+        if (found>=0, vertex_rep[vertex] = found, (vertex_rep[vertex] = vertex; hash_table[slot] = vertex))
+      ));
+
+      tri_is_degenerate(tri) = (
+        tri_vertices[3*tri]==tri_vertices[3*tri + 1] ||
+        tri_vertices[3*tri]==tri_vertices[3*tri + 2] ||
+        tri_vertices[3*tri + 1]==tri_vertices[3*tri + 2]
+      );
+
+      nb_alive_tris = 0;
+      for (tri = 0, tri<nb_tris, ++tri, if (tri_alive[tri], (
+        for (corner = 0, corner<3, ++corner,
+          tri_vertices[3*tri + corner] = vertex_rep[tri_vertices[3*tri + corner]]);
+        if (tri_is_degenerate(tri), tri_alive[tri] = 0, ++nb_alive_tris)
+      )));
+
+      vertex_locked = vector$size_v1();
+      for (prim = 0, prim<nb_prims, ++prim, if (prim_first_tri[prim]<0, (
+        prim_n = prim_type[prim];
+        nb_indices = nb_vertex_indices(prim_n);
+        for (corner = 0, corner<nb_indices, ++corner,
+          vertex_locked[vertex_rep[i[#3,prim_offset[prim] + 1 + corner]]] = 1)
+      )));
+
+      list_head = vector$size_v1();
+      list_tail = vector$size_v1();
+      list_next = vector$size_t3();
+      list_tri = vector$size_t3();
+      for (vertex = 0, vertex<nb_vertices, ++vertex, (list_head[vertex] = -1; list_tail[vertex] = -1));
+      nb_nodes = 0;
+      for (tri = 0, tri<nb_tris, ++tri, if (tri_alive[tri], for (corner = 0, corner<3, ++corner, (
+        corner_vertex = tri_vertices[3*tri + corner];
+        list_tri[nb_nodes] = tri;
+        list_next[nb_nodes] = -1;
+        if (list_head[corner_vertex]<0,
+          list_head[corner_vertex] = nb_nodes,
+          list_next[list_tail[corner_vertex]] = nb_nodes);
+        list_tail[corner_vertex] = nb_nodes;
+        ++nb_nodes
+      ))));
+
+      vertex_version = vector$size_v1();
+      vertex_alive = vector$size_v1();
+      vertex_on_border = vector$size_v1();
+      quadric = vector$size_v10();
+      for (vertex = 0, vertex<nb_vertices, ++vertex, vertex_alive[vertex] = (vertex_rep[vertex]==vertex));
+      stamp_a = vector$size_v1();
+      stamp_b = vector$size_v1();
+      stamp_c = vector$size_v1();
+      stamp_init = vector$size_v1();
+      edge_tri = vector$size_v1();
+      new_uv = vector$size_t2();
+      state = vector16();
+      HEAP_SIZE = 0;
+      TOP_COST = 1;
+      TOP_A = 2;
+      TOP_B = 3;
+      TOP_VER_A = 4;
+      TOP_VER_B = 5;
+      STAMP_COUNTER = 6;
+      ALIVE_TRIS = 7;
+      UV_U = 8;
+      UV_V = 9;
+      BEST_COST = 10;
+      BEST_X = 11;
+      BEST_Y = 12;
+      BEST_Z = 13;
+      pair_quadric = vector10();
+      tri_normal = vector4();
+      old_corner = vector9();
+      new_corner = vector9();
+      heap_capacity = 12*nb_prims + 1024;
+      heap_cost = vector$size_heap();
+      heap_vertex_a = vector$size_heap();
+      heap_vertex_b = vector$size_heap();
+      heap_version_a = vector$size_heap();
+      heap_version_b = vector$size_heap();
+      state[STAMP_COUNTER] = nb_vertices + 2;
+      state[ALIVE_TRIS] = nb_alive_tris;
+
+      tri_has_vertex(tri,vertex) = (
+        tri_vertices[3*tri]==vertex ||
+        tri_vertices[3*tri + 1]==vertex ||
+        tri_vertices[3*tri + 2]==vertex
+      );
+      edge_is_valid(vertex_a,vertex_b,version_a,version_b) = (
+        vertex_alive[vertex_a] &&
+        vertex_alive[vertex_b] &&
+        vertex_version[vertex_a]==version_a &&
+        vertex_version[vertex_b]==version_b
+      );
+
+      tri_corner(tri,vertex) = (
+        (tri_vertices[3*tri]==vertex)?0:((tri_vertices[3*tri + 1]==vertex)?1:2)
+      );
+
+      face_uv(face,x,y,z) = (
+        fv_a = tri_vertices[3*face];
+        fv_b = tri_vertices[3*face + 1];
+        fv_c = tri_vertices[3*face + 2];
+        fe1_x = coords[3*fv_b] - coords[3*fv_a];
+        fe1_y = coords[3*fv_b + 1] - coords[3*fv_a + 1];
+        fe1_z = coords[3*fv_b + 2] - coords[3*fv_a + 2];
+        fe2_x = coords[3*fv_c] - coords[3*fv_a];
+        fe2_y = coords[3*fv_c + 1] - coords[3*fv_a + 1];
+        fe2_z = coords[3*fv_c + 2] - coords[3*fv_a + 2];
+        fq_x = x - coords[3*fv_a];
+        fq_y = y - coords[3*fv_a + 1];
+        fq_z = z - coords[3*fv_a + 2];
+        fg11 = fe1_x*fe1_x + fe1_y*fe1_y + fe1_z*fe1_z;
+        fg12 = fe1_x*fe2_x + fe1_y*fe2_y + fe1_z*fe2_z;
+        fg22 = fe2_x*fe2_x + fe2_y*fe2_y + fe2_z*fe2_z;
+        fr1 = fq_x*fe1_x + fq_y*fe1_y + fq_z*fe1_z;
+        fr2 = fq_x*fe2_x + fq_y*fe2_y + fq_z*fe2_z;
+        fdet = fg11*fg22 - fg12*fg12;
+        fok = fdet>1e-9*fg11*fg22;
+        if (fok, (
+          fcoef_a = (fr1*fg22 - fr2*fg12) / fdet;
+          fcoef_b = (fr2*fg11 - fr1*fg12) / fdet;
+          state[UV_U] = tri_uv[6*face] +
+            fcoef_a*(tri_uv[6*face + 2] - tri_uv[6*face]) + fcoef_b*(tri_uv[6*face + 4] - tri_uv[6*face]);
+          state[UV_V] = tri_uv[6*face + 1] +
+            fcoef_a*(tri_uv[6*face + 3] - tri_uv[6*face + 1]) + fcoef_b*(tri_uv[6*face + 5] - tri_uv[6*face + 1])
+        ));
+        fok
+      );
+
+      uv_edge_seam(tri_a,tri_b,vertex_a,vertex_b) = (
+        sa1 = tri_corner(tri_a,vertex_a);
+        sb1 = tri_corner(tri_b,vertex_a);
+        sa2 = tri_corner(tri_a,vertex_b);
+        sb2 = tri_corner(tri_b,vertex_b);
+        max(
+          abs(tri_uv[6*tri_a + 2*sa1] - tri_uv[6*tri_b + 2*sb1]),
+          abs(tri_uv[6*tri_a + 2*sa1 + 1] - tri_uv[6*tri_b + 2*sb1 + 1]),
+          abs(tri_uv[6*tri_a + 2*sa2] - tri_uv[6*tri_b + 2*sb2]),
+          abs(tri_uv[6*tri_a + 2*sa2 + 1] - tri_uv[6*tri_b + 2*sb2 + 1])
+        )>uv_tolerance
+      );
+
+      add_plane_to_quadric(vertex,plane_a,plane_b,plane_c,plane_d,weight) = (
+        base = 10*vertex;
+        quadric[base] = quadric[base] + weight*plane_a*plane_a;
+        quadric[base + 1] = quadric[base + 1] + weight*plane_a*plane_b;
+        quadric[base + 2] = quadric[base + 2] + weight*plane_a*plane_c;
+        quadric[base + 3] = quadric[base + 3] + weight*plane_a*plane_d;
+        quadric[base + 4] = quadric[base + 4] + weight*plane_b*plane_b;
+        quadric[base + 5] = quadric[base + 5] + weight*plane_b*plane_c;
+        quadric[base + 6] = quadric[base + 6] + weight*plane_b*plane_d;
+        quadric[base + 7] = quadric[base + 7] + weight*plane_c*plane_c;
+        quadric[base + 8] = quadric[base + 8] + weight*plane_c*plane_d;
+        quadric[base + 9] = quadric[base + 9] + weight*plane_d*plane_d
+      );
+
+      compute_tri_normal(tri) = (
+        corner0 = tri_vertices[3*tri];
+        corner1 = tri_vertices[3*tri + 1];
+        corner2 = tri_vertices[3*tri + 2];
+        edge1_x = coords[3*corner1] - coords[3*corner0];
+        edge1_y = coords[3*corner1 + 1] - coords[3*corner0 + 1];
+        edge1_z = coords[3*corner1 + 2] - coords[3*corner0 + 2];
+        edge2_x = coords[3*corner2] - coords[3*corner0];
+        edge2_y = coords[3*corner2 + 1] - coords[3*corner0 + 1];
+        edge2_z = coords[3*corner2 + 2] - coords[3*corner0 + 2];
+        normal_x = edge1_y*edge2_z - edge1_z*edge2_y;
+        normal_y = edge1_z*edge2_x - edge1_x*edge2_z;
+        normal_z = edge1_x*edge2_y - edge1_y*edge2_x;
+        normal_len = sqrt(normal_x*normal_x + normal_y*normal_y + normal_z*normal_z);
+        tri_normal[3] = normal_len;
+        if (normal_len<=0, normal_len = 1);
+        tri_normal[0] = normal_x / normal_len;
+        tri_normal[1] = normal_y / normal_len;
+        tri_normal[2] = normal_z / normal_len
+      );
+
+      quadric_error(x,y,z) = (
+        error = pair_quadric[0]*x*x +
+          2*pair_quadric[1]*x*y +
+          2*pair_quadric[2]*x*z +
+          2*pair_quadric[3]*x +
+          pair_quadric[4]*y*y +
+          2*pair_quadric[5]*y*z +
+          2*pair_quadric[6]*y +
+          pair_quadric[7]*z*z +
+          2*pair_quadric[8]*z +
+          pair_quadric[9];
+        max(error,0)
+      );
+
+      try_position(x,y,z) = (
+        cost = quadric_error(x,y,z);
+        if (cost<state[BEST_COST],
+          (state[BEST_COST] = cost; state[BEST_X] = x; state[BEST_Y] = y; state[BEST_Z] = z))
+      );
+
+      evaluate_edge(vertex_a,vertex_b) = (
+        for (component = 0, component<10, ++component,
+          pair_quadric[component] = quadric[10*vertex_a + component] + quadric[10*vertex_b + component]);
+        a_x = coords[3*vertex_a];
+        a_y = coords[3*vertex_a + 1];
+        a_z = coords[3*vertex_a + 2];
+        b_x = coords[3*vertex_b];
+        b_y = coords[3*vertex_b + 1];
+        b_z = coords[3*vertex_b + 2];
+        locked_a = vertex_locked[vertex_a];
+        locked_b = vertex_locked[vertex_b];
+        state[BEST_COST] = 1e30;
+        if (!(locked_a && locked_b), (
+          if (!locked_b, try_position(a_x,a_y,a_z));
+          if (!locked_a, try_position(b_x,b_y,b_z));
+          if (!locked_a && !locked_b, (
+            try_position(0.5*(a_x + b_x),0.5*(a_y + b_y),0.5*(a_z + b_z));
+            q00 = pair_quadric[0];
+            q01 = pair_quadric[1];
+            q02 = pair_quadric[2];
+            q03 = pair_quadric[3];
+            q11 = pair_quadric[4];
+            q12 = pair_quadric[5];
+            q13 = pair_quadric[6];
+            q22 = pair_quadric[7];
+            q23 = pair_quadric[8];
+            cofactor_00 = q11*q22 - q12*q12;
+            cofactor_01 = q02*q12 - q01*q22;
+            cofactor_02 = q01*q12 - q02*q11;
+            cofactor_11 = q00*q22 - q02*q02;
+            cofactor_12 = q01*q02 - q00*q12;
+            cofactor_22 = q00*q11 - q01*q01;
+            determinant = q00*cofactor_00 + q01*cofactor_01 + q02*cofactor_02;
+            q_trace = q00 + q11 + q22;
+            if (q_trace>0 && abs(determinant)>1e-9*q_trace*q_trace*q_trace, (
+              optimal_x = -(cofactor_00*q03 + cofactor_01*q13 + cofactor_02*q23) / determinant;
+              optimal_y = -(cofactor_01*q03 + cofactor_11*q13 + cofactor_12*q23) / determinant;
+              optimal_z = -(cofactor_02*q03 + cofactor_12*q13 + cofactor_22*q23) / determinant;
+              try_position(optimal_x,optimal_y,optimal_z)
+            ))
+          ))
+        ))
+      );
+
+      compact_tri_list(vertex) = (
+        previous_node = -1;
+        node = list_head[vertex];
+        while (node>=0, (
+          next_node = list_next[node];
+          tri = list_tri[node];
+          if (tri_alive[tri] && tri_has_vertex(tri,vertex),
+            (
+              if (previous_node<0, list_head[vertex] = node, list_next[previous_node] = node);
+              previous_node = node
+            ));
+          node = next_node
+        ));
+        if (previous_node<0, list_head[vertex] = -1, list_next[previous_node] = -1);
+        list_tail[vertex] = previous_node
+      );
+
+      heap_move(to_slot,from_slot) = (
+        heap_cost[to_slot] = heap_cost[from_slot];
+        heap_vertex_a[to_slot] = heap_vertex_a[from_slot];
+        heap_vertex_b[to_slot] = heap_vertex_b[from_slot];
+        heap_version_a[to_slot] = heap_version_a[from_slot];
+        heap_version_b[to_slot] = heap_version_b[from_slot]
+      );
+
+      heap_entry_is_valid(slot) = (
+        edge_is_valid(heap_vertex_a[slot],heap_vertex_b[slot],heap_version_a[slot],heap_version_b[slot])
+      );
+
+      tri_colors_differ(tri_a,tri_b) = (
+        tri_tex[tri_a]!=tri_tex[tri_b] ||
+        abs(tri_color[3*tri_a] - tri_color[3*tri_b]) +
+        abs(tri_color[3*tri_a + 1] - tri_color[3*tri_b + 1]) +
+        abs(tri_color[3*tri_a + 2] - tri_color[3*tri_b + 2]) +
+        abs(tri_opacity[tri_a] - tri_opacity[tri_b])>1e-3
+      );
+
+      heap_sift_down(start_slot) = (
+        slot = start_slot;
+        heap_size = state[HEAP_SIZE];
+        moving_cost = heap_cost[slot];
+        moving_vertex_a = heap_vertex_a[slot];
+        moving_vertex_b = heap_vertex_b[slot];
+        moving_version_a = heap_version_a[slot];
+        moving_version_b = heap_version_b[slot];
+        moving = 1;
+        while (moving, (
+          child = 2*slot + 1;
+          if (child>=heap_size, moving = 0, (
+            if (child + 1<heap_size, if (heap_cost[child + 1]<heap_cost[child], ++child));
+            if (heap_cost[child]<moving_cost, (heap_move(slot,child); slot = child), moving = 0)
+          ))
+        ));
+        heap_cost[slot] = moving_cost;
+        heap_vertex_a[slot] = moving_vertex_a;
+        heap_vertex_b[slot] = moving_vertex_b;
+        heap_version_a[slot] = moving_version_a;
+        heap_version_b[slot] = moving_version_b
+      );
+
+      heap_rebuild() = (
+        heap_size = state[HEAP_SIZE];
+        nb_valid = 0;
+        for (slot = 0, slot<heap_size, ++slot, if (heap_entry_is_valid(slot), (
+          heap_move(nb_valid,slot);
+          ++nb_valid
+        )));
+        state[HEAP_SIZE] = nb_valid;
+        for (slot = floor(nb_valid / 2) - 1, slot>=0, --slot, heap_sift_down(slot))
+      );
+
+      heap_push(cost,vertex_a,vertex_b,version_a,version_b) = (
+        if (state[HEAP_SIZE]>=heap_capacity, heap_rebuild());
+        slot = state[HEAP_SIZE];
+        state[HEAP_SIZE] = slot + 1;
+        moving = 1;
+        while (moving, (
+          if (slot<=0, moving = 0, (
+            parent = floor((slot - 1) / 2);
+            if (heap_cost[parent]>cost, (heap_move(slot,parent); slot = parent), moving = 0)
+          ))
+        ));
+        heap_cost[slot] = cost;
+        heap_vertex_a[slot] = vertex_a;
+        heap_vertex_b[slot] = vertex_b;
+        heap_version_a[slot] = version_a;
+        heap_version_b[slot] = version_b
+      );
+
+      heap_pop() = (
+        heap_size = state[HEAP_SIZE];
+        state[TOP_COST] = heap_cost[0];
+        state[TOP_A] = heap_vertex_a[0];
+        state[TOP_B] = heap_vertex_b[0];
+        state[TOP_VER_A] = heap_version_a[0];
+        state[TOP_VER_B] = heap_version_b[0];
+        heap_size = heap_size - 1;
+        state[HEAP_SIZE] = heap_size;
+        if (heap_size>0, (heap_move(0,heap_size); heap_sift_down(0)))
+      );
+
+      flips_triangle(tri,moved_vertex,x,y,z) = (
+        for (corner = 0, corner<3, ++corner, (
+          vertex = tri_vertices[3*tri + corner];
+          old_corner[3*corner] = coords[3*vertex];
+          old_corner[3*corner + 1] = coords[3*vertex + 1];
+          old_corner[3*corner + 2] = coords[3*vertex + 2];
+          new_corner[3*corner] = coords[3*vertex];
+          new_corner[3*corner + 1] = coords[3*vertex + 1];
+          new_corner[3*corner + 2] = coords[3*vertex + 2];
+          if (vertex==moved_vertex, (
+            new_corner[3*corner] = x;
+            new_corner[3*corner + 1] = y;
+            new_corner[3*corner + 2] = z
+          ))
+        ));
+        e1_x = old_corner[3] - old_corner[0];
+        e1_y = old_corner[4] - old_corner[1];
+        e1_z = old_corner[5] - old_corner[2];
+        e2_x = old_corner[6] - old_corner[0];
+        e2_y = old_corner[7] - old_corner[1];
+        e2_z = old_corner[8] - old_corner[2];
+        old_nx = e1_y*e2_z - e1_z*e2_y;
+        old_ny = e1_z*e2_x - e1_x*e2_z;
+        old_nz = e1_x*e2_y - e1_y*e2_x;
+        e1_x = new_corner[3] - new_corner[0];
+        e1_y = new_corner[4] - new_corner[1];
+        e1_z = new_corner[5] - new_corner[2];
+        e2_x = new_corner[6] - new_corner[0];
+        e2_y = new_corner[7] - new_corner[1];
+        e2_z = new_corner[8] - new_corner[2];
+        new_nx = e1_y*e2_z - e1_z*e2_y;
+        new_ny = e1_z*e2_x - e1_x*e2_z;
+        new_nz = e1_x*e2_y - e1_y*e2_x;
+        old_len = sqrt(old_nx*old_nx + old_ny*old_ny + old_nz*old_nz);
+        new_len = sqrt(new_nx*new_nx + new_ny*new_ny + new_nz*new_nz);
+        (new_len<=1e-14) || (old_nx*new_nx + old_ny*new_ny + old_nz*new_nz<0.2*old_len*new_len)
+      );
+
+      uv_pair_conflict(pt1,pt2,pw) = (
+        pc1 = tri_corner(pt1,pw);
+        pc2 = tri_corner(pt2,pw);
+        (tri_tex[pt1]==tri_tex[pt2]) &&
+        (max(abs(tri_uv[6*pt1 + 2*pc1] - tri_uv[6*pt2 + 2*pc2]),
+             abs(tri_uv[6*pt1 + 2*pc1 + 1] - tri_uv[6*pt2 + 2*pc2 + 1]))<=uv_tolerance) &&
+        (max(abs(new_uv[2*pt1] - new_uv[2*pt2]),abs(new_uv[2*pt1 + 1] - new_uv[2*pt2 + 1]))>uv_tolerance)
+      );
+
+      uv_collapse_ok(kept_v,removed_v,x,y,z) = (
+        uvok = 1;
+        uvstamp = state[STAMP_COUNTER] + 1;
+        state[STAMP_COUNTER] = uvstamp;
+        for (uvside = 0, uvside<2 && uvok, ++uvside, (
+          uvnode = (uvside==0)?list_head[kept_v]:list_head[removed_v];
+          while (uvnode>=0 && uvok, (
+            uvtri = list_tri[uvnode];
+            if (tri_tex[uvtri]>=0 && !(tri_has_vertex(uvtri,kept_v) && tri_has_vertex(uvtri,removed_v)), (
+              uvok = face_uv(uvtri,x,y,z);
+              if (uvok, (
+                new_uv[2*uvtri] = state[UV_U];
+                new_uv[2*uvtri + 1] = state[UV_V];
+                for (uvc = 0, uvc<3 && uvok, ++uvc, (
+                  uvw = tri_vertices[3*uvtri + uvc];
+                  if (uvw != kept_v && uvw != removed_v, (
+                    if (stamp_c[uvw]==uvstamp, (
+                      if (uv_pair_conflict(uvtri,edge_tri[uvw],uvw), uvok = 0)
+                    ), (
+                      stamp_c[uvw] = uvstamp;
+                      edge_tri[uvw] = uvtri
+                    ))
+                  ))
+                ))
+              ))
+            ));
+            uvnode = list_next[uvnode]
+          ))
+        ));
+        uvok
+      );
+
+      can_collapse(kept,removed,x,y,z) = (
+        ok = 1;
+        compact_tri_list(kept);
+        compact_tri_list(removed);
+        stamp = state[STAMP_COUNTER] + 1;
+        state[STAMP_COUNTER] = stamp;
+        node = list_head[kept];
+        while (node>=0,
+          (
+            tri = list_tri[node];
+            for (corner = 0, corner<3, ++corner, stamp_a[tri_vertices[3*tri + corner]] = stamp);
+            node = list_next[node]
+          ));
+        nb_shared = 0;
+        nb_common = 0;
+        node = list_head[removed];
+        while (node>=0, (
+          tri = list_tri[node];
+          if (tri_has_vertex(tri,kept), ++nb_shared);
+          for (corner = 0, corner<3, ++corner, (
+            vertex = tri_vertices[3*tri + corner];
+            if (vertex != kept && vertex != removed && stamp_a[vertex]==stamp && stamp_b[vertex] != stamp,
+              (stamp_b[vertex] = stamp; ++nb_common))
+          ));
+          node = list_next[node]
+        ));
+        if (nb_shared<1 || nb_shared>2 || nb_common != nb_shared, ok = 0);
+        if (ok && vertex_on_border[kept] && vertex_on_border[removed] && nb_shared==2, ok = 0);
+        if (ok, (
+          node = list_head[kept];
+          while (node>=0 && ok,
+            (
+              tri = list_tri[node];
+              if (!tri_has_vertex(tri,removed), if (flips_triangle(tri,kept,x,y,z), ok = 0));
+              node = list_next[node]
+            ));
+          node = list_head[removed];
+          while (node>=0 && ok,
+            (
+              tri = list_tri[node];
+              if (!tri_has_vertex(tri,kept), if (flips_triangle(tri,removed,x,y,z), ok = 0));
+              node = list_next[node]
+            ))
+        ));
+        if (ok && has_tex, ok = uv_collapse_ok(kept,removed,x,y,z));
+        ok
+      );
+
+      collapse_edge(kept,removed,x,y,z) = (
+        node = list_head[kept];
+        while (node>=0, (
+          tri = list_tri[node];
+          if (tri_tex[tri]>=0 && !tri_has_vertex(tri,removed), (
+            corner = tri_corner(tri,kept);
+            tri_uv[6*tri + 2*corner] = new_uv[2*tri];
+            tri_uv[6*tri + 2*corner + 1] = new_uv[2*tri + 1]
+          ));
+          node = list_next[node]
+        ));
+        coords[3*kept] = x;
+        coords[3*kept + 1] = y;
+        coords[3*kept + 2] = z;
+        vertex_version[kept] = vertex_version[kept] + 1;
+        vertex_version[removed] = vertex_version[removed] + 1;
+        vertex_alive[removed] = 0;
+        for (component = 0, component<10, ++component,
+          quadric[10*kept + component] = quadric[10*kept + component] + quadric[10*removed + component]);
+        if (vertex_on_border[removed], vertex_on_border[kept] = 1);
+        node = list_head[removed];
+        while (node>=0, (
+          tri = list_tri[node];
+          if (tri_has_vertex(tri,kept), (tri_alive[tri] = 0; state[ALIVE_TRIS] = state[ALIVE_TRIS] - 1),
+            (
+              if (tri_tex[tri]>=0, (
+                corner = tri_corner(tri,removed);
+                tri_uv[6*tri + 2*corner] = new_uv[2*tri];
+                tri_uv[6*tri + 2*corner + 1] = new_uv[2*tri + 1]
+              ));
+              for (corner = 0, corner<3, ++corner,
+                if (tri_vertices[3*tri + corner]==removed, tri_vertices[3*tri + corner] = kept))
+            ));
+          node = list_next[node]
+        ));
+        if (list_head[removed]>=0, (
+          if (list_head[kept]<0,
+            (list_head[kept] = list_head[removed]; list_tail[kept] = list_tail[removed]),
+            (list_next[list_tail[kept]] = list_head[removed]; list_tail[kept] = list_tail[removed]));
+          list_head[removed] = -1;
+          list_tail[removed] = -1
+        ))
+      );
+
+      for (tri = 0, tri<nb_tris, ++tri, if (tri_alive[tri], (
+        compute_tri_normal(tri);
+        if (tri_normal[3]>0, (
+          plane_a = tri_normal[0];
+          plane_b = tri_normal[1];
+          plane_c = tri_normal[2];
+          corner0 = tri_vertices[3*tri];
+          plane_d = -(plane_a*coords[3*corner0] + plane_b*coords[3*corner0 + 1] + plane_c*coords[3*corner0 + 2]);
+          for (corner = 0, corner<3, ++corner,
+            add_plane_to_quadric(tri_vertices[3*tri + corner],plane_a,plane_b,plane_c,plane_d,1))
+        ))
+      )));
+
+      border_weight = 100;
+      for (tri = 0, tri<nb_tris, ++tri, if (tri_alive[tri], (
+        compute_tri_normal(tri);
+        tri_nx = tri_normal[0];
+        tri_ny = tri_normal[1];
+        tri_nz = tri_normal[2];
+        for (corner = 0, corner<3, ++corner, (
+          edge_u = tri_vertices[3*tri + corner];
+          edge_v = tri_vertices[3*tri + (corner + 1) % 3];
+          nb_other = 0;
+          other_tri = -1;
+          node = list_head[edge_u];
+          while (node>=0, (
+            adjacent_tri = list_tri[node];
+            if (adjacent_tri != tri && tri_has_vertex(adjacent_tri,edge_v),
+              (++nb_other; other_tri = adjacent_tri));
+            node = list_next[node]
+          ));
+          constrain = 0;
+          if (nb_other != 1, (
+            vertex_on_border[edge_u] = 1;
+            vertex_on_border[edge_v] = 1;
+            constrain = preserve_boundaries
+          ), (
+            if ((tri_tex[tri]>=0 || tri_tex[other_tri]>=0) &&
+                (tri_tex[tri] != tri_tex[other_tri] || uv_edge_seam(tri,other_tri,edge_u,edge_v)),
+              constrain = 1);
+            if (preserve_colors && tri_colors_differ(tri,other_tri), constrain = 1)
+          ));
+          if (constrain, (
+            edge_dx = coords[3*edge_v] - coords[3*edge_u];
+            edge_dy = coords[3*edge_v + 1] - coords[3*edge_u + 1];
+            edge_dz = coords[3*edge_v + 2] - coords[3*edge_u + 2];
+            plane_nx = edge_dy*tri_nz - edge_dz*tri_ny;
+            plane_ny = edge_dz*tri_nx - edge_dx*tri_nz;
+            plane_nz = edge_dx*tri_ny - edge_dy*tri_nx;
+            plane_len = sqrt(plane_nx*plane_nx + plane_ny*plane_ny + plane_nz*plane_nz);
+            if (plane_len>0, (
+              plane_nx = plane_nx / plane_len;
+              plane_ny = plane_ny / plane_len;
+              plane_nz = plane_nz / plane_len;
+              plane_d = -(plane_nx*coords[3*edge_u] + plane_ny*coords[3*edge_u + 1] + plane_nz*coords[3*edge_u + 2]);
+              add_plane_to_quadric(edge_u,plane_nx,plane_ny,plane_nz,plane_d,border_weight);
+              add_plane_to_quadric(edge_v,plane_nx,plane_ny,plane_nz,plane_d,border_weight)
+            ))
+          ))
+        ))
+      )));
+
+      for (vertex = 0, vertex<nb_vertices, ++vertex, if (vertex_alive[vertex] && list_head[vertex]>=0, (
+        node = list_head[vertex];
+        while (node>=0, (
+          tri = list_tri[node];
+          for (corner = 0, corner<3, ++corner, (
+            neighbor = tri_vertices[3*tri + corner];
+            if (neighbor>vertex && stamp_init[neighbor] != vertex + 1, (
+              stamp_init[neighbor] = vertex + 1;
+              evaluate_edge(vertex,neighbor);
+              if (state[BEST_COST]<1e29,
+                heap_push(
+                  state[BEST_COST],
+                  vertex,
+                  neighbor,
+                  vertex_version[vertex],
+                  vertex_version[neighbor]))
+            ))
+          ));
+          node = list_next[node]
+        ))
+      )));
+
+      threshold = tolerance*tolerance;
+      while (state[HEAP_SIZE]>0 && state[ALIVE_TRIS]>4, (
+        heap_pop();
+        plane_c = state[TOP_COST];
+        kept = state[TOP_A];
+        removed = state[TOP_B];
+        if (plane_c>threshold, state[HEAP_SIZE] = 0, (
+          if (edge_is_valid(kept,removed,state[TOP_VER_A],state[TOP_VER_B]), (
+            if (vertex_locked[removed] && !vertex_locked[kept],
+              (swap = kept; kept = removed; removed = swap));
+            evaluate_edge(kept,removed);
+            new_x = state[BEST_X];
+            new_y = state[BEST_Y];
+            new_z = state[BEST_Z];
+            if (state[BEST_COST]<1e29 && can_collapse(kept,removed,new_x,new_y,new_z), (
+              collapse_edge(kept,removed,new_x,new_y,new_z);
+              compact_tri_list(kept);
+              stamp = state[STAMP_COUNTER] + 1;
+              state[STAMP_COUNTER] = stamp;
+              node = list_head[kept];
+              while (node>=0, (
+                tri = list_tri[node];
+                for (corner = 0, corner<3, ++corner, (
+                  neighbor = tri_vertices[3*tri + corner];
+                  if (neighbor != kept && stamp_a[neighbor] != stamp, (
+                    stamp_a[neighbor] = stamp;
+                    evaluate_edge(kept,neighbor);
+                    if (state[BEST_COST]<1e29,
+                      heap_push(
+                        state[BEST_COST],
+                        kept,
+                        neighbor,
+                        vertex_version[kept],
+                        vertex_version[neighbor]))
+                  ))
+                ));
+                node = list_next[node]
+              ))
+            ))
+          ))
+        ))
+      ));
+
+      vertex_referenced = vector$size_v1();
+      vertex_new_id = vector$size_v1();
+      for (tri = 0, tri<nb_tris, ++tri,
+        if (tri_alive[tri],
+          for (corner = 0, corner<3, ++corner, vertex_referenced[tri_vertices[3*tri + corner]] = 1)));
+      nb_out_vertices = 0;
+      for (vertex = 0, vertex<nb_vertices, ++vertex,
+        if (vertex_alive[vertex] && (vertex_referenced[vertex] || vertex_locked[vertex]), (
+        vertex_new_id[vertex] = nb_out_vertices;
+        if (vertex_version[vertex]==0, (
+          i[#6,3*nb_out_vertices] = i[#2,3*vertex];
+          i[#6,3*nb_out_vertices + 1] = i[#2,3*vertex + 1];
+          i[#6,3*nb_out_vertices + 2] = i[#2,3*vertex + 2]
+        ), (
+          i[#6,3*nb_out_vertices] = coords[3*vertex]*bbox_diag + center_x;
+          i[#6,3*nb_out_vertices + 1] = coords[3*vertex + 1]*bbox_diag + center_y;
+          i[#6,3*nb_out_vertices + 2] = coords[3*vertex + 2]*bbox_diag + center_z
+        ));
+        ++nb_out_vertices
+      )));
+
+      prim_new_id = vector$size_p1();
+      nb_out_prims = 0;
+      for (prim = 0, prim<nb_prims, ++prim, (
+        prim_new_id[prim] = nb_out_prims;
+        if (prim_first_tri[prim]<0,
+          ++nb_out_prims,
+          for (sub_tri = 0, sub_tri<=prim_is_quad[prim], ++sub_tri,
+            if (tri_alive[prim_first_tri[prim] + sub_tri], ++nb_out_prims)))
+      ));
+
+      out_prim_pos = 0;
+      out_color_pos = 0;
+      out_opacity_pos = 0;
+      out_id = 0;
+      for (prim = 0, prim<nb_prims, ++prim, (
+        if (prim_first_tri[prim]>=0, (
+          for (sub_tri = 0, sub_tri<=prim_is_quad[prim], ++sub_tri, (
+            tri = prim_first_tri[prim] + sub_tri;
+            if (tri_alive[tri], (
+              tex_r = tri_tex[tri];
+              if (tex_r<0, (
+                i[#7,out_prim_pos] = 3;
+                for (corner = 0, corner<3, ++corner,
+                  i[#7,out_prim_pos + 1 + corner] = vertex_new_id[tri_vertices[3*tri + corner]]);
+                out_prim_pos+=4;
+                for (corner = 0, corner<3, ++corner,
+                  i[#8,out_color_pos + corner] = tri_color[3*tri + corner]);
+                out_color_pos+=3
+              ), (
+                i[#7,out_prim_pos] = 9;
+                for (corner = 0, corner<3, ++corner, (
+                  i[#7,out_prim_pos + 1 + corner] = vertex_new_id[tri_vertices[3*tri + corner]];
+                  i[#7,out_prim_pos + 4 + 2*corner] = round(tri_uv[6*tri + 2*corner]);
+                  i[#7,out_prim_pos + 5 + 2*corner] = round(tri_uv[6*tri + 2*corner + 1])
+                ));
+                out_prim_pos+=10;
+                if (prim_first_tri[tex_r]<0, (
+                  i[#8,out_color_pos] = -128;
+                  i[#8,out_color_pos + 1] = prim_new_id[tex_r];
+                  i[#8,out_color_pos + 2] = 0;
+                  i[#8,out_color_pos + 3] = shared_tail;
+                  out_color_pos+=4
+                ), (
+                  if (tex_holder[tex_r]==0, (
+                    tex_holder[tex_r] = out_id + 1;
+                    for (corner = 0, corner<material_length[tex_r], ++corner,
+                      i[#8,out_color_pos + corner] = i[#4,material_offset[tex_r] + corner]);
+                    out_color_pos+=material_length[tex_r]
+                  ), (
+                    i[#8,out_color_pos] = -128;
+                    i[#8,out_color_pos + 1] = tex_holder[tex_r] - 1;
+                    i[#8,out_color_pos + 2] = 0;
+                    i[#8,out_color_pos + 3] = shared_tail;
+                    out_color_pos+=4
+                  ))
+                ))
+              ));
+              i[#9,out_opacity_pos] = tri_opacity[tri];
+              ++out_opacity_pos;
+              ++out_id
+            ))
+          ))
+        ), (
+          prim_n = prim_type[prim];
+          nb_indices = nb_vertex_indices(prim_n);
+          i[#7,out_prim_pos] = prim_n;
+          for (corner = 0, corner<prim_n, ++corner, (
+            value = i[#3,prim_offset[prim] + 1 + corner];
+            if (corner<nb_indices, value = vertex_new_id[vertex_rep[value]]);
+            i[#7,out_prim_pos + 1 + corner] = value
+          ));
+          out_prim_pos+=prim_n + 1;
+          mat_len = material_length[prim];
+          shared_ref = (i[#4,material_offset[prim]]==-128 && mat_len==4 && i[#4,material_offset[prim] + 2]==0);
+          for (corner = 0, corner<mat_len, ++corner,
+            (
+              value = i[#4,material_offset[prim] + corner];
+              if (shared_ref && corner==1, value = prim_new_id[value]);
+              i[#8,out_color_pos + corner] = value
+            ));
+          out_color_pos+=mat_len;
+          opa_len = opacity_length[prim];
+          shared_ref = (i[#5,opacity_offset[prim]]==-128 && opa_len==4 && i[#5,opacity_offset[prim] + 2]==0);
+          for (corner = 0, corner<opa_len, ++corner,
+            (
+              value = i[#5,opacity_offset[prim] + corner];
+              if (shared_ref && corner==1, value = prim_new_id[value]);
+              i[#9,out_opacity_pos + corner] = value
+            ));
+          out_opacity_pos+=opa_len;
+          ++out_id
+        ))
+      ));
+
+      i[#1,0] = nb_out_vertices;
+      i[#1,1] = nb_out_prims;
+      i[#10,0] = 3*nb_out_vertices;
+      i[#10,1] = out_prim_pos;
+      i[#10,2] = out_color_pos;
+      i[#10,3] = out_opacity_pos;
+      state[ALIVE_TRIS]
+    "
+    z[6] 0,0,0,{i[#10,0]-1} z[7] 0,0,0,{i[#10,1]-1} z[8] 0,0,0,{i[#10,2]-1} z[9] 0,0,0,{i[#10,3]-1} rm[2-5,10] a y
+  }
 
 #@cli size3d
 #@cli : Return bounding box size of the last selected 3D object.
@@ -28380,9 +30793,9 @@ tensors3d : check "${1=1}>=0 && isint(${2=2},0) && ${3=0.05}>=0"
         anisotropy = sqrt(((L[0] - L[1])^2 + (L[1] - L[2])^2 + (L[2] - L[0])^2)/(2*(L[0]^2 + L[1]^2 + L[2]^2)));
 
         pts = crop(#ind,0,8,0,0,1,3*N,1,1);
-        pts *= resize(L,size(pts),0,2);
+        pts*=resize(L,size(pts),0,2);
         pts = mul(pts,R,3);
-        pts += resize([x,y,z],size(pts),0,2);
+        pts+=resize([x,y,z],size(pts),0,2);
         draw(#ind,pts,0,8,0,0,1,size(pts),1,1);
 
         col0 = cut(255*anisotropy*abs([ R[0],R[1],R[2] ]) + (1 - anisotropy)*200,0,255);
@@ -40016,9 +42429,9 @@ math_lib :
     ):(
       _deltaE00_deltahprime = _deltaE00_hprime2 - _deltaE00_hprime1;
       _deltaE00_deltahprime<-_deltaE00_deg180inrad?(
-        _deltaE00_deltahprime += _deltaE00_deg360inrad;
+        _deltaE00_deltahprime+=_deltaE00_deg360inrad;
       ):_deltaE00_deltahprime>_deltaE00_deg180inrad?(
-        _deltaE00_deltahprime -= _deltaE00_deg360inrad;
+        _deltaE00_deltahprime-=_deltaE00_deg360inrad;
       );
     );
     _deltaE00_deltaHprime = 2*sqrt(_deltaE00_CprimeProduct)*sin(_deltaE00_deltahprime/2);
@@ -41679,19 +44092,19 @@ _x_colorize :
       dy:=($y1-$y0)/6 y0+=$dy y1+=$dy
     elif $o>0" || "($is_ctrl" && "{*,ARROWUP}) # Zoom in
       if $x1-$x0>16" && "$y1-$y0>16
-        cx:=$x>=0" && "!{*,ARROWUP}?$x:($x0+$x1)/2)
-        cy:=$y>=0" && "!{*,ARROWUP}?$y:($y0+$y1)/2)
-        x0:=$cx+($x0-$cx)*0.75} y0={$cy+($y0-$cy)*0.75
-        x1:=$cx+($x1-$cx)*0.75} y1={$cy+($y1-$cy)*0.75
+        cx:=$x>=0" && "!{*,ARROWUP}?$x:($x0+$x1)/2
+        cy:=$y>=0" && "!{*,ARROWUP}?$y:($y0+$y1)/2
+        x0:=$cx+($x0-$cx)*0.75 y0:=$cy+($y0-$cy)*0.75
+        x1:=$cx+($x1-$cx)*0.75 y1:=$cy+($y1-$cy)*0.75
       fi
     elif $o<0" || "($is_ctrl" && "{*,ARROWDOWN}) # Zoom out
       zfactor:=max(($x1-$x0+1)/$w,($y1-$y0+1)/$h)
       if $zfactor<1.3
-        cx:=$x>=0" && "!{*,ARROWDOWN}?$x:($x0+$x1)/2)
-        cy:=$y>=0" && "!{*,ARROWDOWN}?$y:($y0+$y1)/2)
-        x0:=$cx+($x0-$cx)/0.75} y0={$cy+($y0-$cy)/0.75
-        x1:=$cx+($x1-$cx)/0.75} y1={$cy+($y1-$cy)/0.75
-        dx:=$zfactor^2*($w-$x0-$x1)/2} dy={$zfactor^2*($h-$y0-$y1)/2
+        cx:=$x>=0" && "!{*,ARROWDOWN}?$x:($x0+$x1)/2
+        cy:=$y>=0" && "!{*,ARROWDOWN}?$y:($y0+$y1)/2
+        x0:=$cx+($x0-$cx)/0.75 y0:=$cy+($y0-$cy)/0.75
+        x1:=$cx+($x1-$cx)/0.75 y1:=$cy+($y1-$cy)/0.75
+        dx:=$zfactor^2*($w-$x0-$x1)/2 dy:=$zfactor^2*($h-$y0-$y1)/2
         x0+=$dx x1+=$dx y0+=$dy y1+=$dy
       else
         dx:=($w-$x0-$x1)/2 dy:=($h-$y0-$y1)/2
@@ -46166,7 +48579,7 @@ _x_warp_rbf :
       W = solve(A,B,2);
     );
     res = [ 0,0 ];
-    repeat (N,p,res += W[2*p,2]*(norm([x,y] - xy(p))));
+    repeat (N,p,res+=W[2*p,2]*(norm([x,y] - xy(p))));
     res"
   k.
 
@@ -46943,7 +49356,7 @@ fx_gmicky_preview :
 #@gui : from the server logs: <i>IP address of the client; date and time of the request;</i>
 #@gui : as well as a short string, supplied through the HTTP protocol <i>"User Agent"</i> header
 #@gui : field, which describes the full plug-in version as shown in the window title
-#@gui : (e.g. "<i>G'MIC-Qt for GIMP 3.2 - Linux 64 bits - 4.1.0</i>").\n\n
+#@gui : (e.g. "<i>G'MIC-Qt for GIMP 3.2 - Linux 64 bits - 4.1.1</i>").\n\n
 #@gui : Note that this information may solely be used for purely anonymous
 #@gui : statistical purposes.
 #@gui : "}
@@ -46976,11 +49389,12 @@ fx_gmicky_preview :
 #@gui : - <b>2025/08/21</b> : version <i>3.6.0</i>.\n
 #@gui : - <b>2026/02/13</b> : version <i>3.7.0</i>.\n
 #@gui : - <b>2026/07/01</b> : version <i>4.0.0</i>.\n
-#@gui : - <span foreground="#EE5500"><b>2026/12/02</b> : version <i>4.1.0</i> (Current stable).</span>\n
-##@gui : - <b>2026/XX/XX</b> : version <i>4.1.1</i> (Current pre-release).\n
+#@gui : - <b>2026/12/02</b> : version <i>4.1.0</i>.\n
+#@gui : - <span foreground="#EE5500"><b>2026/12/04</b> : version <i>4.1.1</i> (Current stable).</span>\n
+#@gui : - <b>2026/12/09</b> : version <i>4.1.2</i> (Current pre-release).\n
 #@gui : "}
 #@gui : sep = separator()
-##@gui : url = link{"View changelog for next major version (4.2)","https://discuss.pixls.us/t/on-the-road-to-gmic-4-2"}
+#@gui : url = link{"View changelog for next major version (4.2)","https://discuss.pixls.us/t/on-the-road-to-gmic-4-2"}
 #@gui : url = link{"View changelog for current major version (4.1)","https://discuss.pixls.us/t/release-of-gmic-4-1"}
 
 #@gui Send Feedback : _none_,fx_send_feedback
@@ -49139,7 +51553,8 @@ _fx_marquetry_render:
 
   # Compute the distance to the boundaries of the pieces: [6].
   {0,[w,h]},1,1,"l = i(#1,x,y,0,0,0,1); l!=i(#1,x + 1,y,0,0,0,1) || l!=i(#1,x,y + 1,0,0,0,1)?0:1"
-  distance. 0 b. 0.8
+  # (a single piece fills the image: no boundary, at an infinite distance)
+  if !im distance. 0 b. 0.8 else f. inf fi
 
   # Compute the wood grain (brightness modulation around 0.5): [7].
   [0],[0],1,1,"
@@ -49292,7 +51707,7 @@ _fx_marquetry_labels:
       1,{h#-1},1,3,0 a[-2,-1] c
       eval "
         n = h#-1; ns = max(3,$sides); cx = 0; cy = 0; s0 = 0; dm = -1;
-        for (q = 0, q<n, ++q, cx += i[#-1,q]/n; cy += i[#-1,n + q]/n);
+        for (q = 0, q<n, ++q, cx+=i[#-1,q]/n; cy+=i[#-1,n + q]/n);
         for (q = 0, q<n, ++q,
           dd = (i[#-1,q] - cx)^2 + (i[#-1,n + q] - cy)^2;
           if (dd>dm, dm = dd; s0 = q);
@@ -49993,7 +52408,7 @@ fx_risograph :
   org:="
     sv = vector42(${30-71});
     org = 0;
-    for (j = 0, j<$ninks, j += 1,
+    for (j = 0, j<$ninks, j+=1,
       org = org || sv[7*j]==4 || (sv[7*j]==0 && $htype==3));
     org
   "
@@ -50029,35 +52444,35 @@ fx_risograph :
       begin(
         kk = $ninks; mode = $csep; lv = $levels - 1;
         dd = vector18(0); gg = vector36(0); aa = vector6(0); bb = vector6(0); rk = vector6(0);
-        for (j = 0, j<kk, j += 1,
+        for (j = 0, j<kk, j+=1,
           rk[j] = i(#1,j,0,0,3);
-          for (q = 0, q<3, q += 1, dd[3*j + q] = -log(max(i(#1,j,0,0,q)/255,0.03))));
-        for (j = 0, j<kk, j += 1,
-          for (m = 0, m<kk, m += 1,
+          for (q = 0, q<3, q+=1, dd[3*j + q] = -log(max(i(#1,j,0,0,q)/255,0.03))));
+        for (j = 0, j<kk, j+=1,
+          for (m = 0, m<kk, m+=1,
             gg[kk*j + m] = dd[3*j]*dd[3*m] + dd[3*j + 1]*dd[3*m + 1] + dd[3*j + 2]*dd[3*m + 2]));
       );
       t0 = -log(max(i(#0,x,y,0,0)/255,0.03));
       t1 = -log(max(i(#0,x,y,0,1)/255,0.03));
       t2 = -log(max(i(#0,x,y,0,2)/255,0.03));
       if (mode==0,
-        (for (j = 0, j<kk, j += 1,
+        (for (j = 0, j<kk, j+=1,
            aa[j] = 0; bb[j] = dd[3*j]*t0 + dd[3*j + 1]*t1 + dd[3*j + 2]*t2);
-         for (sw = 0, sw<6, sw += 1,
-           for (j = 0, j<kk, j += 1,
+         for (sw = 0, sw<6, sw+=1,
+           for (j = 0, j<kk, j+=1,
              rs = bb[j];
-             for (m = 0, m<kk, m += 1, rs -= gg[kk*j + m]*aa[m]);
+             for (m = 0, m<kk, m+=1, rs-=gg[kk*j + m]*aa[m]);
              aa[j] = max(0,min(1,aa[j] + rs/(gg[kk*j + j] + 0.1)))))));
       if (mode==1,
         (rmin = 1e9;
-         for (j = 0, j<kk, j += 1,
+         for (j = 0, j<kk, j+=1,
            aa[j] = max(0,min(1,(dd[3*j]*t0 + dd[3*j + 1]*t1 + dd[3*j + 2]*t2)/(gg[kk*j + j] + 0.000001)));
            bb[j] = sqrt(sqr(t0 - aa[j]*dd[3*j]) + sqr(t1 - aa[j]*dd[3*j + 1]) + sqr(t2 - aa[j]*dd[3*j + 2]));
            rmin = min(rmin,bb[j]));
-         for (j = 0, j<kk, j += 1, aa[j] = aa[j]*exp(-4*(bb[j] - rmin)))));
+         for (j = 0, j<kk, j+=1, aa[j] = aa[j]*exp(-4*(bb[j] - rmin)))));
       if (mode==2,
         (lum = (0.299*i(#0,x,y,0,0) + 0.587*i(#0,x,y,0,1) + 0.114*i(#0,x,y,0,2))/255;
          dk = 1 - lum;
-         for (j = 0, j<kk, j += 1, aa[j] = max(0,min(1,dk*kk*1.1 - rk[j])))));
+         for (j = 0, j<kk, j+=1, aa[j] = max(0,min(1,dk*kk*1.1 - rk[j])))));
       round(aa[c]*lv)/lv
     "
     # [3] = screen noise (Grain and Organic types), [4] = fine noise, [5] = mottling, [6] = specks.
@@ -50076,7 +52491,7 @@ fx_risograph :
         ang = vector6(0);
         ang[1] = 75; ang[2] = 15; ang[3] = 45; ang[4] = 60; ang[5] = 30;
         sv = vector42(${30-71});
-        for (j = 0, j<kk, j += 1,
+        for (j = 0, j<kk, j+=1,
           # Halftone type: 0 = global one, otherwise 1..4 = Dots, Lines, Grain, Organic.
           h0 = sv[7*j];
           hts[j] = h0==0?hg:h0 - 1;
@@ -50109,8 +52524,8 @@ fx_risograph :
         (scr = i(#3,jx/sci[j],jy/sci[j],0,0,ipn[j],2);
          kn = hj==2?3:2*cj));
       ink = max(0,min(1,(a2 - scr + rn*imp*0.12)*kn + a2));
-      ink *= aj>0.002;
-      ink *= i(#6,jx,jy,0,0,0,2)<1 - 0.006*imp;
+      ink*=aj>0.002;
+      ink*=i(#6,jx,jy,0,0,0,2)<1 - 0.006*imp;
       ink
     "
     # [8] = final print: inks multiplied on the paper, layer by layer.
@@ -50119,9 +52534,9 @@ fx_risograph :
         kk = $ninks; alpha = $opac%; ptx = $ptex%;
         sv = vector42(${30-71});
         opv = vector6(0); ic = vector18(0);
-        for (j = 0, j<kk, j += 1,
+        for (j = 0, j<kk, j+=1,
           opv[j] = alpha*sv[7*j + 4]%;
-          for (q = 0, q<3, q += 1, ic[3*j + q] = i(#1,j,0,0,q)/255));
+          for (q = 0, q<3, q+=1, ic[3*j + q] = i(#1,j,0,0,q)/255));
       );
       fn = 2*i(#4,x + 997,y + 313,0,0,0,2) - 1;
       mt = i(#5,x + 997,y + 313,0,0,0,2);
@@ -50129,8 +52544,8 @@ fx_risograph :
       pf = 1 - ptx*0.25*(fn*0.5 + 0.5);
       base = c==0?$pr:(c==1?$pg:$pb);
       res = base/255*pt;
-      for (j = 0, j<kk, j += 1,
-        res *= 1 - opv[j]*pf*i(#7,x,y,0,j)*(1 - ic[3*j + c]));
+      for (j = 0, j<kk, j+=1,
+        res*=1 - opv[j]*pf*i(#7,x,y,0,j)*(1 - ic[3*j + c]));
       255*res
     "
     k.
@@ -50187,9 +52602,9 @@ _fx_risograph_rank_palette :
     begin(kk = $1);
     lj = 0.299*i(#0,x,0,0,0) + 0.587*i(#0,x,0,0,1) + 0.114*i(#0,x,0,0,2);
     rk = 0;
-    for (m = 0, m<kk, m += 1,
+    for (m = 0, m<kk, m+=1,
       lm = 0.299*i(#0,m,0,0,0) + 0.587*i(#0,m,0,0,1) + 0.114*i(#0,m,0,0,2);
-      rk += lm>lj || (lm==lj && m<x));
+      rk+=lm>lj || (lm==lj && m<x));
     c==3?rk:i(#0,x,0,0,c)
   "
   rm[0]
@@ -50204,41 +52619,41 @@ _fx_risograph_auto_palette :
       sel = vector2304(0); ff = vector6912(0); dm = vector2304(0);
       cx = vector18(0); sx = vector18(0); cnt = vector6(0);
       nsel = 0;
-      for (p = 0, p<ns, p += 1,
+      for (p = 0, p<ns, p+=1,
         r = i(#1,p%48,int(p/48),0,0); g = i(#1,p%48,int(p/48),0,1); b = i(#1,p%48,int(p/48),0,2);
         vmax = max(r,g,b); vmin = min(r,g,b);
-        if (vmax>=0.28*255 && vmax - vmin>=0.2*vmax, (sel[nsel] = p; nsel += 1)));
+        if (vmax>=0.28*255 && vmax - vmin>=0.2*vmax, (sel[nsel] = p; nsel+=1)));
       dk = kk>=2 && nsel>=48;
-      if (dk==0, (for (p = 0, p<ns, p += 1, sel[p] = p); nsel = ns));
+      if (dk==0, (for (p = 0, p<ns, p+=1, sel[p] = p); nsel = ns));
       kc = dk?kk - 1:kk;
       mr = 0; mg = 0; mb = 0;
-      for (n = 0, n<nsel, n += 1,
+      for (n = 0, n<nsel, n+=1,
         p = sel[n];
         r = i(#1,p%48,int(p/48),0,0); g = i(#1,p%48,int(p/48),0,1); b = i(#1,p%48,int(p/48),0,2);
         f = dk?255/max(r,g,b,1):1;
         ff[3*n] = r*f; ff[3*n + 1] = g*f; ff[3*n + 2] = b*f;
-        mr += ff[3*n]; mg += ff[3*n + 1]; mb += ff[3*n + 2]);
-      mr /= nsel; mg /= nsel; mb /= nsel;
-      for (n = 0, n<nsel, n += 1,
+        mr+=ff[3*n]; mg+=ff[3*n + 1]; mb+=ff[3*n + 2]);
+      mr/=nsel; mg/=nsel; mb/=nsel;
+      for (n = 0, n<nsel, n+=1,
         dm[n] = sqr(ff[3*n] - mr) + sqr(ff[3*n + 1] - mg) + sqr(ff[3*n + 2] - mb));
-      for (j = 0, j<kc, j += 1,
+      for (j = 0, j<kc, j+=1,
         best = -1; bi = 0;
-        for (n = 0, n<nsel, n += 1, if (dm[n]>best, (best = dm[n]; bi = n)));
+        for (n = 0, n<nsel, n+=1, if (dm[n]>best, (best = dm[n]; bi = n)));
         cx[3*j] = ff[3*bi]; cx[3*j + 1] = ff[3*bi + 1]; cx[3*j + 2] = ff[3*bi + 2];
-        for (n = 0, n<nsel, n += 1,
+        for (n = 0, n<nsel, n+=1,
           dd = sqr(ff[3*n] - cx[3*j]) + sqr(ff[3*n + 1] - cx[3*j + 1]) + sqr(ff[3*n + 2] - cx[3*j + 2]);
           if (dd<dm[n], (dm[n] = dd))));
-      for (it = 0, it<8, it += 1,
-        for (j = 0, j<3*kc, j += 1, sx[j] = 0);
-        for (j = 0, j<kc, j += 1, cnt[j] = 0);
-        for (n = 0, n<nsel, n += 1,
+      for (it = 0, it<8, it+=1,
+        for (j = 0, j<3*kc, j+=1, sx[j] = 0);
+        for (j = 0, j<kc, j+=1, cnt[j] = 0);
+        for (n = 0, n<nsel, n+=1,
           bd = 1e9; bj = 0;
-          for (j = 0, j<kc, j += 1,
+          for (j = 0, j<kc, j+=1,
             dd = sqr(ff[3*n] - cx[3*j]) + sqr(ff[3*n + 1] - cx[3*j + 1]) + sqr(ff[3*n + 2] - cx[3*j + 2]);
             if (dd<bd, (bd = dd; bj = j)));
-          sx[3*bj] += ff[3*n]; sx[3*bj + 1] += ff[3*n + 1]; sx[3*bj + 2] += ff[3*n + 2];
-          cnt[bj] += 1);
-        for (j = 0, j<kc, j += 1,
+          sx[3*bj]+=ff[3*n]; sx[3*bj + 1]+=ff[3*n + 1]; sx[3*bj + 2]+=ff[3*n + 2];
+          cnt[bj]+=1);
+        for (j = 0, j<kc, j+=1,
           if (cnt[j]>0,
             (cx[3*j] = sx[3*j]/cnt[j]; cx[3*j + 1] = sx[3*j + 1]/cnt[j]; cx[3*j + 2] = sx[3*j + 2]/cnt[j]))));
     );
@@ -50249,7 +52664,7 @@ _fx_risograph_auto_palette :
        vmax = max(r,g,b); dl = vmax - min(r,g,b);
        ss = vmax>0?dl/vmax:0; vv = vmax/255;
        hh = dl==0?0:(vmax==r?60*(g - b)/dl:(vmax==g?60*((b - r)/dl + 2):60*((r - g)/dl + 4)));
-       if (hh<0, (hh += 360));
+       if (hh<0, (hh+=360));
        neu = dk==0 && (ss<0.2 || vv<0.28);
        hh = neu?240:hh;
        ss = neu?0.3:0.7 + 0.3*ss;
@@ -50824,8 +53239,8 @@ _fx_banknote_engraving_dots :
                 vy = uy;
                 px+=ds*vx;
                 py+=ds*vy;
-                k+=1;
-                n+=1;
+                ++k;
+                ++n;
                 if (px<0 || px>=ww || py<0 || py>=hh,ok = 0);
               );
             );
@@ -53403,9 +55818,9 @@ fx_colorful_blobs :
         const r = 1.2*"($r)";
         dist = norm(x-"$x",y-"$y")/r;
         w = pexp(dist);
-        j(#0,0,0,0) += w*"$R";
-        j(#0,0,0,0,1) += w*"$G";
-        j(#0,0,0,0,2) += w*"$B";
+        j(#0,0,0,0)+=w*"$R";
+        j(#0,0,0,0,1)+=w*"$G";
+        j(#0,0,0,0,2)+=w*"$B";
         i + w;
       "
     fi
@@ -62890,6 +65305,275 @@ fx_generic_halftone_preview :
     "{"$shape_angle"}"_{isin($shape,2)?2:0}\
     "{${1--2}}"
 
+#@gui Hat Monotile : fx_hat_monotile, fx_hat_monotile_preview(0)
+#@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
+# Generate an aperiodic tiling made of the 'hat' monotile.
+#@gui : "}, sep = separator()
+#@gui : Previous X-Center (%) = value(50)_0
+#@gui : Previous Y-Center (%) = value(50)_0
+#@gui : Center = point(50,50,0,0,255,0)_0
+#@gui : Rotation & Zoom = point(75,50,0,255,0,255)_0
+#@gui : note = note("<small><span color="#CC3300"><b>Colors:</b></span></small>")
+#@gui : Hat Color = ~color(240,220,255,255)
+#@gui : Reflected Hat Color = ~color(60,150,240,255)
+#@gui : Random Variation = ~float(1,0,2)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Outline:</b></span></small>")
+#@gui : Outline Thickness (%) = ~float(8,0,50)
+#@gui : Outline Color = ~color(20,20,20,255)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Rendering:</b></span></small>")
+#@gui : Anti-Aliasing = _choice(1,"None","x2","x3","x4")
+#@gui : sep = separator()
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/03</i>.</small>")
+__fx_hat_monotile :
+  pcx,pcy,cx,cy,rx,ry,r_a,g_a,b_a,a_a,r_b,g_b,b_b,a_b,variation,outline,r_o,g_o,b_o,a_o,aa=${1-21}
+
+fx_hat_monotile :
+  __$0 $*
+  foreach {
+
+    # Result image: RGBA, fully transparent at the beginning.
+    nm={n} ow,oh:=w,h
+    rm {($aa+1)*[$ow,$oh]},1,4
+    sw,sh:=w,h
+
+    # ps   : pixels per tiling unit (the hat is about 3 units wide).
+    # rcov : distance from the chosen center to the farthest corner of the image.
+    # The top-level H metatile is chosen, inside begin(), as the smallest one covering the disc of radius rcov.
+    # nbuf : upper bound of the number of visible nodes (culling is done at each level).
+    zoom:=max(0.5,norm(($rx-$cx)*w%,($ry-$cy)*h%)/(0.03*w))
+    rcov:=sqrt(max(w*$cx%,w-w*$cx%)^2+max(h*$cy%,h-h*$cy%)^2)
+    ps:=max($zoom*0.005*sqrt(w*w+h*h),$rcov/1180)
+    edge:=0.5*$ps
+    nbuf:=ceil(4*(w+12*$ps)*(h+12*$ps)/(3.4*$ps^2))+4000
+
+    # [1] = substitution tables of the metatiles H,T,P,F (levels 1 to 8), obtained from the
+    #       construction of the supertiles (hat.js): hat/metatile geometry, metatile bounding radii,
+    #       covering radii, then 22 children per level as (type, rotation index (x60deg), mirror, tx, ty).
+    # [2],[3] = ping-pong buffers of nodes (type + 2x3 matrix), [4] = polygon scratch,
+    # [5] = mask of the hat edges (1 channel, same size as [0]): 1 = background, 0 = edge pixel,
+    # [6] = single-pixel image running the whole computation once, in begin().
+    (0,0,-1,-1,0,-2,2,-2,2,-1,4,-2,5,-1,4,0,3,0,2,2,0,3,0,2,-1,2,0,1,2,0,2,3,12,0,3,12,3,4,12,4,5,5,6,7,5,7,8,12,5,\
+      8,8,9,10,8,10,11,8,11,12,6.6502,3.2913,4.0233,4.0233,11.8463,9.2959,11.9417,11.071,24.0204,11.8463,22.8527,\
+      25.4607,59.2302,24.0204,56.2944,63.1905,151.5509,59.2302,143.9104,161.9905,393.3025,151.5509,373.3168,\
+      420.661,1026.2366,393.3025,973.9198,1097.8723,2683.2871,1026.2366,2546.3226,2870.8359,0,3.7747,9.6676,\
+      25.2303,66.0233,172.8396,452.4956,1184.6473,0)
+    (5,4,1,1,1.7321,5,4,1,4,1.7321,5,2,1,2.5,2.5981,4,2,-1,2.5,0.866,6,0,1,0.5,0.866,7,0,1,1.5,0.866,7,5,1,0,\
+      1.7321,8,0,1,1.5,0.866,8,5,1,0,1.7321,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\
+      0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
+    (0,0,1,-4.5,-2.5981,0,0,1,0,-3.4641,0,4,1,0,5.1962,1,3,1,1.5,0.866,2,4,1,-2,5.1962,3,4,1,-5,1.7321,2,0,1,-3.5,\
+      -4.3301,3,0,1,1,-5.1962,2,5,1,2.5,0.866,3,2,1,4,3.4641,0,5,1,-2.5,0.866,3,5,1,-6,0,0,1,1,-2,-1.7321,2,1,1,0,\
+      -1.7321,0,2,1,5,-1.7321,3,2,1,6,0,3,5,1,-6.9438,-0.0261,0,1,1,-2.9438,-1.7582,2,1,1,-0.9438,-1.7582,0,2,1,\
+      4.0562,-1.7582,3,0,1,0.5562,-4.3562,3,2,1,5.0562,-0.0261)
+    (0,0,1,-6,-1.7321,0,0,1,4.5,-4.3301,0,4,1,1.5,6.0622,1,0,1,0,0,2,4,1,-5,8.6603,3,4,1,-12.9493,0.0356,2,0,1,-5,\
+      -8.6603,3,0,1,6.4438,-11.2322,2,5,1,10,0,3,2,1,6.5055,11.1966,0,5,1,0,0,3,5,1,-11.5055,-2.5364,0,1,1,-6.5,\
+      2.5981,2,1,1,0,0,0,2,1,6.5,-2.5981,3,2,1,11.5055,2.5364,3,5,1,-14.1528,-2.6002,0,1,1,-9.1474,2.5343,2,1,1,\
+      -2.6474,-0.0638,0,2,1,3.8526,-2.6619,3,0,1,5.7965,-9.564,3,2,1,8.8581,2.4726)
+    (0,0,1,-15.5,-4.3301,0,0,1,11.5,-11.2583,0,4,1,4,15.5885,1,0,1,0,0,2,4,1,-13,22.5167,3,4,1,-33.7684,0.2735,2,0,\
+      1,-13,-22.5167,3,0,1,16.6474,-29.3811,2,5,1,26,0,3,2,1,17.1211,29.1076,0,5,1,0,0,3,5,1,-30.1211,-6.5909,0,1,\
+      1,-17,6.9282,2,1,1,0,0,0,2,1,17,-6.9282,3,2,1,30.1211,6.5909,3,5,1,-37.12,-6.7554,0,1,1,-23.999,6.7637,2,1,1,\
+      -6.999,-0.1645,0,2,1,10.001,-7.0927,3,0,1,15.1484,-25.2154,3,2,1,23.1221,6.4264)
+    (0,0,1,-40.5,-11.2583,0,0,1,30,-29.4449,0,4,1,10.5,40.7032,1,0,1,0,0,2,4,1,-34,58.8897,3,4,1,-88.357,0.7846,2,\
+      0,1,-34,-58.8897,3,0,1,43.499,-76.9117,2,5,1,68,0,3,2,1,44.858,76.1271,0,5,1,0,0,3,5,1,-78.858,-17.2374,0,1,\
+      1,-44.5,18.1865,2,1,1,0,0,0,2,1,44.5,-18.1865,3,2,1,78.858,17.2374,3,5,1,-97.2076,-17.6671,0,1,1,-62.8496,\
+      17.7568,2,1,1,-18.3496,-0.4297,0,2,1,26.1504,-18.6162,3,0,1,39.6494,-66.0831,3,2,1,60.5084,16.8077)
+    (0,0,1,-106,-29.4449,0,0,1,78.5,-77.0763,0,4,1,27.5,106.5211,1,0,1,0,0,2,4,1,-89,154.1525,3,4,1,-231.3027,\
+      2.0805,2,0,1,-89,-154.1525,3,0,1,113.8496,-201.3542,2,5,1,178,0,3,2,1,117.4531,199.2738,0,5,1,0,0,3,5,1,\
+      -206.4531,-45.1212,0,1,1,-116.5,47.6314,2,1,1,0,0,0,2,1,116.5,-47.6314,3,2,1,206.4531,45.1212,3,5,1,\
+      -254.5029,-46.2458,0,1,1,-164.5499,46.5068,2,1,1,-48.0499,-1.1246,0,2,1,68.4501,-48.756,3,0,1,103.7998,\
+      -173.0339,3,2,1,158.4032,43.9967)
+    (0,0,1,-277.5,-77.0763,0,0,1,205.5,-201.7839,0,4,1,72,278.8602,1,0,1,0,0,2,4,1,-233,403.5678,3,4,1,-605.551,\
+      5.4567,2,0,1,-233,-403.5678,3,0,1,298.0499,-527.1509,2,5,1,466,0,3,2,1,307.5012,521.6942,0,5,1,0,0,3,5,1,\
+      -540.5012,-118.1264,0,1,1,-305,124.7077,2,1,1,0,0,0,2,1,305,-124.7077,3,2,1,540.5012,118.1264,3,5,1,\
+      -666.3011,-121.0704,0,1,1,-430.7999,121.7637,2,1,1,-125.7999,-2.944,0,2,1,179.2001,-127.6517,3,0,1,271.7499,\
+      -453.0187,3,2,1,414.7012,115.1824)
+    (0,0,1,-726.5,-201.7839,0,0,1,538,-528.2755,0,4,1,188.5,730.0594,1,0,1,0,0,2,4,1,-610,1056.551,3,4,1,\
+      -1585.3504,14.2897,2,0,1,-610,-1056.551,3,0,1,780.2999,-1380.0986,2,5,1,1220,0,3,2,1,805.0504,1365.8089,0,5,\
+      1,0,0,3,5,1,-1415.0504,-309.2579,0,1,1,-798.5,326.4916,2,1,1,0,0,0,2,1,798.5,-326.4916,3,2,1,1415.0504,\
+      309.2579,3,5,1,-1744.4004,-316.9653,0,1,1,-1127.85,318.7841,2,1,1,-329.35,-7.7074,0,2,1,469.15,-334.199,3,0,\
+      1,711.45,-1186.0221,3,2,1,1085.7005,301.5504)
+    a[-9--1] x
+    {7*$nbuf},1,1,1x2
+    32,1,1,1
+    $sw,$sh,1,1,1
+
+    1,1,1,1,"begin(
+      const W = w#0;
+      const H = h#0;
+      const ps = $ps;
+      const hw = $edge*$outline%/2;
+      const mg = hw + 1;
+
+      # Center and rotation given by the two interactive points (in % of the image size).
+      const tx = W*$cx%;
+      const ty = H*$cy%;
+      const th = atan2(H*($ry - $cy)%,W*($rx - $cx)%);
+      const ca = cos(th);
+      const sa = sin(th);
+
+      # Smallest level whose H metatile covers the whole image (covering radii at offset 91).
+      nlev = 8;
+      for (lv = 8, lv>=1, --lv, i[#1,90 + lv]*ps>=$rcov?(nlev = lv));
+
+      # Scanline filler for a convex polygon stored in the first values of image [4].
+      scan(nv,cr,cg,cb,cl) = (
+        w0 = w#0;
+        h0 = h#0;
+        wh = w0*h0;
+        ymn = inf; ymx = -inf;
+        for (ee = 0,ee<nv, ++ee,
+          yv = i[#4,2*ee + 1];
+          ymn = min(ymn,yv); ymx = max(ymx,yv)
+        );
+        for (yy = max(0,ceil(ymn)), yy<=min(h0 - 1,floor(ymx)), ++yy,
+          xl = inf; xr = -inf;
+          for (ee = 0, ee<nv, ++ee,
+            e2 = (ee + 1)%nv;
+            pxa = i[#4,2*ee]; pya = i[#4,2*ee + 1];
+            pxb = i[#4,2*e2]; pyb = i[#4,2*e2 + 1];
+            (pya<=yy && yy<pyb) || (pyb<=yy && yy<pya)?(
+              xi = pxa + (yy - pya)*(pxb - pxa)/(pyb - pya);
+              xl = min(xl,xi); xr = max(xr,xi)
+            )
+          );
+          xs = max(0,ceil(xl)); xe = min(w0 - 1,floor(xr));
+          off = yy*w0 + xs;
+          for (xx = xs, xx<=xe, ++xx,
+            i[#0,off] = cr; i[#0,off + wh] = cg; i[#0,off + 2*wh] = cb; i[#0,off + 3*wh] = cl;
+            ++off
+          )
+        )
+      );
+
+      # seg(xp,yp,xq,yq): draw a thin (1 pixel) line in the edge mask [5] (edge pixels set to 0).
+      seg(xp,yp,xq,yq) = (
+        w0 = w#0;
+        h0 = h#0;
+        ns = ceil(max(abs(xq - xp),abs(yq - yp)));
+        for (ks = 0, ks<=ns, ++ks,
+          tf = ns>0?ks/ns:0;
+          ix = round(xp + tf*(xq - xp));
+          iy = round(yp + tf*(yq - yp));
+          ix>=0 && ix<w0 && iy>=0 && iy<h0?(i[#5,iy*w0 + ix] = 0)
+        )
+      );
+
+      # Top-level node: H metatile (type 0) of level nlev, similarity tiling space -> pixels.
+      i[#2,0] = 0;
+      i[#2,1] = ps*ca; i[#2,2] = -ps*sa; i[#2,3] = tx;
+      i[#2,4] = ps*sa; i[#2,5] = ps*ca;  i[#2,6] = ty;
+      nin = 1;
+
+      # Substitution (from level nlev down to level 1, i.e. down to the hats), with culling.
+      for (lv = nlev, lv>=1, --lv,
+        nout = 0;
+        tbl = 100 + (lv - 1)*110;
+        cs = lv==1?0.5:1;
+        for (k = 0, k<nin, ++k,
+          o = 7*k; tt = i[#2,o];
+          m0 = i[#2,o + 1]; m1 = i[#2,o + 2]; m2 = i[#2,o + 3];
+          m3 = i[#2,o + 4]; m4 = i[#2,o + 5]; m5 = i[#2,o + 6];
+          if(lv==1,
+            off1 = tt==0?0:tt==1?4:tt==2?5:7;
+            nc = tt==0?4:tt==1?1:2,
+            off1 = tt==0?0:tt==1?10:tt==2?11:16;
+            nc = tt==0?10:tt==1?1:tt==2?5:6
+          );
+          for (q = 0, q<nc, ++q,
+            co = tbl + 5*(off1 + q);
+            ct = i[#1,co]; an = i[#1,co + 1]*60°; mr = i[#1,co + 2];
+            ux = i[#1,co + 3]; uy = i[#1,co + 4];
+            cc = cs*cos(an); ss = cs*sin(an);
+            mA = m0*cc + m1*ss;       mB = mr*(m1*cc - m0*ss); mC = m0*ux + m1*uy + m2;
+            mD = m3*cc + m4*ss;       mE = mr*(m4*cc - m3*ss); mF = m3*ux + m4*uy + m5;
+            rr = (lv==1?4.5826:i[#1,59 + (lv - 2)*4 + ct])*sqrt(abs(mA*mE - mB*mD));
+            if(mC + rr>=-mg && mC - rr<=W - 1 + mg && mF + rr>=-mg && mF - rr<=H - 1 + mg && nout<$nbuf,
+              ob = 7*nout;
+              i[#3,ob] = ct;
+              i[#3,ob + 1] = mA; i[#3,ob + 2] = mB; i[#3,ob + 3] = mC;
+              i[#3,ob + 4] = mD; i[#3,ob + 5] = mE; i[#3,ob + 6] = mF;
+              ++nout
+            )
+          )
+        );
+        for (u = 0, u<7*nout, ++u, i[#2,u] = i[#3,u]);
+        nin = nout
+      );
+
+      # Rendering of the nin hats. A hat is the 13-gon of hexagonal-grid vertices stored at [1][0..25]
+      # (x + y/2, y*sqrt(3)/2), filled as 11 triangles (indices at [1][26..58]).
+      for (k = 0, k<nin, ++k,
+        o = 7*k;
+        mA = i[#2,o + 1]; mB = i[#2,o + 2]; mC = i[#2,o + 3];
+        mD = i[#2,o + 4]; mE = i[#2,o + 5]; mF = i[#2,o + 6];
+        for (vv = 0, vv<13, ++vv,
+          hx = i[#1,2*vv] + 0.5*i[#1,2*vv + 1];
+          hy = 0.8660254037844386*i[#1,2*vv + 1];
+          i[#4,6 + 2*vv] = mA*hx + mB*hy + mC;
+          i[#4,7 + 2*vv] = mD*hx + mE*hy + mF
+        );
+
+        # Reflected hats are the ones whose matrix has a negative determinant.
+        refl = (mA*mE - mB*mD)<0;
+
+        # Random variation, hashed from the hat position in the tiling space.
+        hu = ((mC - tx)*ca + (mF - ty)*sa)/ps;
+        hz = (-(mC - tx)*sa + (mF - ty)*ca)/ps;
+        hv = abs(sin(round(hu*512)*12.9898 + round(hz*512)*78.233)*43758.5453);
+        hv = hv - floor(hv);
+        dl = $variation*(hv - 0.5)*160;
+        cr = min(255,max(0,if(refl,$r_b,$r_a) + dl));
+        cg = min(255,max(0,if(refl,$g_b,$g_a) + dl));
+        cb = min(255,max(0,if(refl,$b_b,$b_a) + dl));
+        cl = if(refl,$a_b,$a_a);
+
+        for (tri = 0, tri<11, ++tri,
+          for (jv = 0, jv<3, ++jv,
+            vi = i[#1,26 + 3*tri + jv];
+            i[#4,2*jv] = i[#4,6 + 2*vi];
+            i[#4,2*jv + 1] = i[#4,7 + 2*vi]
+          );
+          scan(3,cr,cg,cb,cl)
+        );
+
+        hw>0?(
+          for (vv = 0, vv<13, ++vv,
+            v2 = (vv + 1)%13;
+            seg(i[#4,6 + 2*vv],i[#4,7 + 2*vv],i[#4,6 + 2*v2],i[#4,7 + 2*v2])
+          )
+        )
+      )
+    ); 0"
+    rm[1-4,6]
+
+    # Outline rendering: the thin edge mask is dilated, then the outline color is composited
+    # ("over" operator, non-premultiplied RGBA) over the filled hats.
+    if $outline>0" && "$a_o>0
+      ==. 0 dilate. {max(1,round($edge*$outline%))}
+      100%,100%,1,3 fc. $r_o,$g_o,$b_o
+      j... .,0,0,0,0,{$a_o/255},..
+    fi
+    k[0]
+
+    # Reduction of the supersampled image. The RGB components are premultiplied by alpha
+    # before averaging (and unpremultiplied afterwards), to avoid dark fringes
+    # along the transparent areas.
+    if $aa premula r $ow,$oh,1,4,2 ipremula fi
+    => $nm
+  }
+
+fx_hat_monotile_preview :
+  __fx_hat_monotile $*
+  rx,ry+=$cx-$pcx,$cy-$pcy
+  fx_hat_monotile $pcx,$pcy,$cx,$cy,$rx,$ry,\
+    $r_a,$g_a,$b_a,$a_a,$r_b,$g_b,$b_b,$a_b,$variation,$outline,$r_o,$g_o,$b_o,$a_o,{min($aa,1)}
+  line $cx%,$cy%,$rx%,$ry%,1,0x0F0F0F0F,0,0,0,255
+  line $cx%,$cy%,$rx%,$ry%,1,0xF0F0F0F0,255,255,255,255
+  u "{"$cx"}{"$cy"}{"$cx,$cy"}{"$rx,$ry"}"\
+    "{"$r_a,$g_a,$b_a,$a_a"}{"$r_b,$g_b,$b_b,$a_b"}{"$variation"}"\
+    "{"$outline"}{"$r_o,$g_o,$b_o,$a_o"}{"$aa"}"
+
 #@gui Hearts : fx_hearts, fx_hearts(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
 # Generates a pattern of flat-colored heart shapes.
@@ -62988,7 +65672,7 @@ fx_interference_waves :
           dist = pp==2?sqrt(u^2 + v^2):pp==0||m==0?m:m*((abs(u)/m)^pp + (abs(v)/m)^pp)^(1/pp);
           val = cos(2*pi*fq[k]*dist + ph[k]);
           acc = $itype?acc*val:acc+val;
-          rd += dist;
+          rd+=dist;
         );
       );
       acc = $itype?sign(acc)*abs(acc)^(1/cnt):acc/cnt;
@@ -63011,7 +65695,7 @@ fx_interference_waves :
         Hy = Ly;
         Hz = Lz + 1;
         hn = sqrt(Hx^2 + Hy^2 + Hz^2);
-        Hx /= hn; Hy /= hn; Hz /= hn;
+        Hx/=hn; Hy/=hn; Hz/=hn;
         K = sc/(2*pi*$freq);
       );
       fld = i(#0,x,y,0,0);
@@ -63020,14 +65704,14 @@ fx_interference_waves :
       nx = -$relief*gx*K;
       ny = -$relief*gy*K;
       nn = sqrt(nx^2 + ny^2 + 1);
-      nx /= nn; ny /= nn; nz = 1/nn;
+      nx/=nn; ny/=nn; nz = 1/nn;
       diff = max(0,nx*Lx + ny*Ly + nz*Lz);
       shade = 0.35 + 0.9*diff;
       sp = 255*$spec*max(0,nx*Hx + ny*Hy + nz*Hz)^$shin;
 
       t = $ccyc*(0.5 + 0.5*fld) + $cvar*i(#0,x,y,0,1);
       if ($pal==0,
-        t -= floor(t);
+        t-=floor(t);
         q = 3*t;
         sg = int(q);
         fr = q - sg;
@@ -63155,8 +65839,8 @@ fx_liquid_marble :
           dn = -sin(an)*dx + cos(an)*dy;
           dt = cos(an)*dx + sin(an)*dy;
           mg = st*2.8*amp*exp(-dn*dn/(sgm*sgm))*exp(-dt*dt/(lg*lg));
-          ux -= mg*cos(an);
-          vx -= mg*sin(an)
+          ux-=mg*cos(an);
+          vx-=mg*sin(an)
         )
       );
       [ux,vx]"
@@ -63199,8 +65883,8 @@ fx_liquid_marble :
         hk = sin(o*53.9 + sd*11.9 + 0.7) * 5231.1;
         hb = (hk - floor(hk)) * 2*pi;
         ph = sin(fo*(cos(ha)*cu + sin(ha)*cv) + hp) * ro/fo;
-        ux += ph*cos(hb);
-        vx += ph*sin(hb)
+        ux+=ph*cos(hb);
+        vx+=ph*sin(hb)
       );
       if (imode==1 || imode==2,
         du = 0;
@@ -63210,12 +65894,12 @@ fx_liquid_marble :
           dy = vx - i(#3,k,0,0,1);
           rk = i(#3,k,0,0,2);
           g = exp(-(dx*dx + dy*dy)/(6*rk*rk));
-          du += dx*g;
-          dv += dy*g
+          du+=dx*g;
+          dv+=dy*g
         );
         sg = (imode==1)?1:-1;
-        ux += sg*ist*du;
-        vx += sg*ist*dv
+        ux+=sg*ist*du;
+        vx+=sg*ist*dv
       );
       mn = 1e9;
       km = 0;
@@ -63226,7 +65910,7 @@ fx_liquid_marble :
         rk = i(#3,k,0,0,2);
         d2 = (dx*dx + dy*dy)/(rk*rk);
         if (d2<mn, mn = d2; km = k);
-        phi += 1/(d2 + 0.01)
+        phi+=1/(d2 + 0.01)
       );
       m = (imode==3)?1/sqrt(phi):sqrt(mn);
       tt = m/0.85;
@@ -65722,7 +68406,7 @@ fx_cosmic_nebula :
               a = ($spike_angle + k*180/$nb_orient)*pi/180;
               t = X*cos(a) + Y*sin(a);
               d = -X*sin(a) + Y*cos(a);
-              v += exp(-d*d/0.5)*max(0,1 - abs(t)/$spike_size);
+              v+=exp(-d*d/0.5)*max(0,1 - abs(t)/$spike_size);
             );
             v"
           /. {is}                     # Normalize kernel (sum=1)...
@@ -65975,7 +68659,7 @@ _fx_custom_gradient1 :
 #@gui : Reverse Gradient = bool()
 #@gui : sep = separator()
 #@gui : Preview Gradient = bool(1)
-#@gui : Save Gradient As = _fileout("")
+#@gui : Save Gradient As = _text("")
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2025/02/05</i>.</small>")
 fx_gradient_from_curve : skip "${19=}"
@@ -66930,7 +69614,7 @@ fx_perspective_water_waves :
         sl = amp0*(lam/wlmax)^p1*wt*(0.5 + r3);
         ar = kk*(ox*X + oz*Z) + 2*pi*r4 - sqrt(9.81*kk)*tt;
         cs = cos(ar);
-        hx += sl*ox*cs; hz += sl*oz*cs;
+        hx+=sl*ox*cs; hz+=sl*oz*cs;
       );
 
       nn = sqrt(1 + hx*hx + hz*hz);
@@ -67626,7 +70310,7 @@ fx_sine_curve_preview :
   fx_sine_curve $*
   k[0]
 
-#@gui Speech Bubble : fx_speech_bubble, fx_speech_bubble(1)
+#@gui Speech Bubble : fx_speech_bubble, fx_speech_bubble_preview(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
 # Adds a comic-style speech bubble.
 #@gui : "}, sep = separator()
@@ -67746,7 +70430,7 @@ fx_speech_bubble :
       r[-2,-1] [0],[0],1,100%,2 x0,y0,x1,y1,x2,y2,x3,y3,x4,y4,x5,y5,x6,y6,x7,y7,R,r,outline,t_amplitude/=1.5
     fi
 
-    if $is_preview
+    if 0$_is_preview
       *. 255 a[-2,-1] c rv
       gui_merge_layers
       line $x3,$y3,$x6,$y6,1,0xF0F0F0F0,0,0,0,255
@@ -67768,6 +70452,9 @@ fx_speech_bubble :
       "{"$t_type"}{"$t_waveform"}{"$t_amplitude"}{"$t_frequency"}"\
       "{"$outline"}{"$Rf,$Gf,$Bf"}{"$Ro,$Go,$Bo"}"
   }
+
+fx_speech_bubble_preview :
+  _is_preview=1 fx_speech_bubble $*
 
 #@gui Spline Spirograph : fx_spline_spirograph, fx_spline_spirograph_preview
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -68396,8 +71083,8 @@ _fx_water_caustics_density :
       kx = i(#-1,j,0,0,0);
       ky = i(#-1,j,0,0,1);
       s = i(#-1,j,0,0,2)*sin(kx*px + ky*py + i(#-1,j,0,0,3))/(kx*kx + ky*ky);
-      dx -= kx*s;
-      dy -= ky*s;
+      dx-=kx*s;
+      dy-=ky*s;
     );
     [ px + dx, py + dy ]"
   rm[-2]
@@ -68413,10 +71100,10 @@ _fx_water_caustics_density :
         iv = int(floor(v));
         fu = u - iu;
         fv = v - iv;
-        i(iu,iv,0,0) += (1 - fu)*(1 - fv);
-        i(iu + 1,iv,0,0) += fu*(1 - fv);
-        i(iu,iv + 1,0,0) += (1 - fu)*fv;
-        i(iu + 1,iv + 1,0,0) += fu*fv;
+        i(iu,iv,0,0)+=(1 - fu)*(1 - fv);
+        i(iu + 1,iv,0,0)+=fu*(1 - fv);
+        i(iu,iv + 1,0,0)+=(1 - fu)*fv;
+        i(iu + 1,iv + 1,0,0)+=fu*fv;
       )
     )
   );
