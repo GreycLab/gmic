@@ -5996,14 +5996,14 @@ output_flo :
 #@cli : - '_frame_diff': crop and mask unchanged pixels across frames using transparency (default: 1).
 #@cli : - '_max_colors': maximum palette size in [2,256] (default: 256).
 #@cli : Default values: 'fps=0', 'nb_loops=0', 'dithering=1', 'is_frame_diff=1' and 'max_colors=256'.
-output_gif : check "isint(${2=0},0) && "\ # fps
+output_gif : check "isnum(${2=0}) && $2>=0 && "\ # fps
                    "isint(${3=0},0) && "\ # nb_loops
                    "inrange(${4=1},0,1) && "\ # dithering
                    "isbool(${5=1}) && "\ # is_frame_diff
                    "isint(${6=256},2,256)" # max_colors
-  filename="$1" fps,nb_loops,dithering,is_frame_diff,max_colors:=${2-6}
+  filename="$1" fps,nb_loops,dithering,is_frame_diff,max_colors:=min(50,$2),${3-6}
   if !$fps
-    if $!>1 e[0--4] "Output image$? as GIF file '$1'."
+    if $!==1 e[0--4] "Output image$? as GIF file '$1'."
     else e[0--4] "Output image$? as numbered GIF files '$1'."
     fi
   else
