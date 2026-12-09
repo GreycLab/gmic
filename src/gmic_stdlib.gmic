@@ -5372,6 +5372,312 @@ _input_bytes :
     rows 3,100% r 2,$w,$h,1,-1 permute yzcx
   }
 
+#@cli input_gif : "filename"
+#@cli : Load static or animated images from a .gif file.
++input_gif :
+  e[^-1] "Input file '"{/"$1"}"' at position "$!
+  pos=$!
+  l[] {
+    0 => "$1" folder={f} basename={b} ext={x} if narg($ext) ext..=. fi rm.
+    input_bytes "$1" nbytes:=h
+    if $nbytes<13 error[0--4] "File '$1' is not a valid GIF image." fi
+
+    # Parse GIF header, Global Color Table and all frame/extension blocks.
+    1,1,1,15 => meta
+    eval "
+      # Check 'GIF87a' or 'GIF89a' signature.
+      if (i[#0,0]==71 && i[#0,1]==73 && i[#0,2]==70 && i[#0,3]==56 &&
+          (i[#0,4]==55 || i[#0,4]==57) && i[#0,5]==97,
+        set('ok_sig',1);
+
+        W = i[#0,6] | (i[#0,7]<<8);
+        H = i[#0,8] | (i[#0,9]<<8);
+        packed = i[#0,10];
+        gct_flag = (packed>>7)&1;
+        gct_size = gct_flag?(1<<((packed&7)+1)):0;
+        pos = 13 + 3*gct_size;
+
+        set('W',W); set('H',H); set('gct_size',gct_size);
+
+        has_trans = trans_idx = disposal = delay = 0;
+
+        while (pos<$nbytes,
+          blk = i[#0,pos++];
+          if (blk==0x3B, break()); # Trailer ';'
+          if (blk==0x00, continue()); # Stray padding byte
+
+          if (blk==0x21, # Extension block
+            if (pos>=$nbytes, break());
+            ext_lbl = i[#0,pos++];
+            if (ext_lbl==0xF9, # Graphic Control Extension
+              if (pos+5<$nbytes,
+                blk_sz = i[#0,pos];
+                if (blk_sz>=4,
+                  gp = i[#0,pos+1];
+                  has_trans = gp&1;
+                  disposal = (gp>>2)&7;
+                  delay = i[#0,pos+2] | (i[#0,pos+3]<<8);
+                  trans_idx = i[#0,pos+4];
+                );
+              );
+            );
+            # Skip extension sub-blocks.
+            while (pos<$nbytes,
+              slen = i[#0,pos++];
+              if (slen==0, break());
+              pos+=slen;
+            );
+          ,
+          if (blk==0x2C, # Image Descriptor
+            if (pos+9>=$nbytes, break());
+            left = i[#0,pos] | (i[#0,pos+1]<<8);
+            top  = i[#0,pos+2] | (i[#0,pos+3]<<8);
+            fw   = i[#0,pos+4] | (i[#0,pos+5]<<8);
+            fh   = i[#0,pos+6] | (i[#0,pos+7]<<8);
+            ip   = i[#0,pos+8];
+            pos+=9;
+
+            lct_flag = (ip>>7)&1;
+            interlaced = (ip>>6)&1;
+            lct_size = lct_flag?(1<<((ip&7)+1)):0;
+            lct_off = lct_flag?pos:0;
+            pos+=3*lct_size;
+
+            if (pos>=$nbytes, break());
+            min_cs = i[#0,pos++];
+            data_off = pos;
+
+            # Skip LZW Image Data sub-blocks.
+            while (pos<$nbytes,
+              slen = i[#0,pos++];
+              if (slen==0, break());
+              pos+=slen;
+            );
+
+            if (fw>0 && fh>0 && min_cs>=2 && min_cs<=11,
+              da_push(#1,[
+                left,top,fw,fh,interlaced,
+                has_trans,trans_idx,disposal,delay,
+                lct_off&65535,lct_off>>16,lct_size,
+                min_cs,data_off&65535,data_off>>16
+              ]);
+            );
+            has_trans = trans_idx = disposal = delay = 0;
+          ,
+            break();
+          ));
+        );
+      ,
+        set('ok_sig',0);
+      );
+    "
+    if !$ok_sig error[0--4] "File '$1' is not a valid GIF image." fi
+    da_freeze[1]
+    N={1,h}
+    if !$N error[0--4] "No image frames found in GIF file '$1'." fi
+
+    if !$W" || "!$H
+      repeat $N {
+        W:=max($W,{1,i(0,$>,0,0)+i(0,$>,0,2)})
+        H:=max($H,{1,i(0,$>,0,1)+i(0,$>,0,3)})
+      }
+    fi
+
+    # Pre-allocate RGBA sub-frame buffers and decode LZW streams in parallel.
+    out0=2
+    repeat $N { {1,i(0,$>,0,2)},{1,i(0,$>,0,3)},1,4 }
+
+    1,$N,1,1,":
+      out_idx    = $out0 + y;
+      whd_out    = whd#out_idx;
+      fw         = i(#1,0,y,0,2);
+      fh         = i(#1,0,y,0,3);
+      interlaced = i(#1,0,y,0,4);
+      has_trans  = i(#1,0,y,0,5);
+      trans_idx  = i(#1,0,y,0,6);
+      lct_off    = i(#1,0,y,0,9) + (i(#1,0,y,0,10)<<16);
+      lct_size   = i(#1,0,y,0,11);
+      min_cs     = i(#1,0,y,0,12);
+      pos        = i(#1,0,y,0,13) + (i(#1,0,y,0,14)<<16);
+
+      # Cache active color table (LCT or GCT) in thread-local vectors.
+      pal_r = vector256(0);
+      pal_g = vector256(0);
+      pal_b = vector256(0);
+      pal_off = lct_size>0?lct_off:13;
+      pal_cnt = min(256,lct_size>0?lct_size:$gct_size);
+      for (k = 0, k<pal_cnt, ++k,
+        po = pal_off + 3*k;
+        if (po+2<$nbytes,
+          pal_r[k] = i[#0,po];
+          pal_g[k] = i[#0,po+1];
+          pal_b[k] = i[#0,po+2];
+        );
+      );
+
+      sub_rem = bitbuf = bitcnt = eof_data = 0;
+
+      read_bits(nb) = (
+        while (bitcnt<nb && !eof_data,
+          if (sub_rem==0,
+            if (pos>=$nbytes, eof_data = 1; break());
+            sub_rem = i[#0,pos++];
+            if (sub_rem==0, eof_data = 1; break());
+          );
+          if (pos>=$nbytes, eof_data = 1; break());
+          bitbuf |= (i[#0,pos++] << bitcnt);
+          bitcnt+=8;
+          --sub_rem;
+        );
+        if (bitcnt<nb,
+          -1;
+        ,
+          rc = bitbuf & ((1 << nb) - 1);
+          bitbuf >>= nb;
+          bitcnt -= nb;
+          rc;
+        );
+      );
+
+      prefix = vector4096(-1);
+      suffix = vector4096(0);
+      stack  = vector4096(0);
+
+      clear_code = 1 << min_cs;
+      eoi_code   = clear_code + 1;
+      code_size  = min_cs + 1;
+      next_code  = clear_code + 2;
+      max_code   = 1 << code_size;
+      old_code   = -1;
+      first_char = 0;
+
+      for (k = 0, k<min(4096,clear_code), ++k, suffix[k] = k);
+
+      px = py = pass = written = 0;
+      pass_start = [0,4,2,1];
+      pass_step  = [8,8,4,2];
+      npix = fw*fh;
+      zero = [0,0,0,0];
+
+      emit_pixel(_idx) = (
+        if (written<npix,
+          pidx = _idx;
+          if (has_trans && pidx==trans_idx,
+            copy(i(#out_idx,px,py,0,0),zero,4,whd_out,1);
+          ,
+            pidx = cut(pidx,0,255);
+            pix = [pal_r[pidx],pal_g[pidx],pal_b[pidx],255];
+            copy(i(#out_idx,px,py,0,0),pix,4,whd_out,1);
+          );
+          ++written;
+          ++px;
+          if (px>=fw,
+            px = 0;
+            if (interlaced,
+              py+=pass_step[pass];
+              while (py>=fh && pass<3,
+                ++pass;
+                py = pass_start[pass];
+              );
+            ,
+              ++py;
+            );
+          );
+        );
+      );
+
+      while (written<npix,
+        code = read_bits(code_size);
+        if (code<0 || code==eoi_code, break());
+        if (code==clear_code,
+          code_size = min_cs + 1;
+          next_code = clear_code + 2;
+          max_code  = 1 << code_size;
+          old_code  = -1;
+          continue();
+        );
+        if (old_code==-1,
+          if (code<clear_code,
+            emit_pixel(code);
+            old_code = code;
+            first_char = code;
+          );
+          continue();
+        );
+
+        in_code = code;
+        sp = 0;
+        if (code>=next_code,
+          if (code>next_code, break());
+          stack[sp++] = first_char;
+          code = old_code;
+        );
+        while (code>=clear_code && sp<4096,
+          stack[sp++] = suffix[code];
+          code = prefix[code];
+        );
+        if (code<0 || code>=clear_code, break());
+        first_char = suffix[code];
+        stack[sp++] = first_char;
+
+        while (sp>0, --sp; emit_pixel(stack[sp]));
+
+        if (next_code<4096,
+          prefix[next_code] = old_code;
+          suffix[next_code] = first_char;
+          ++next_code;
+          if (next_code==max_code && code_size<12,
+            ++code_size;
+            max_code <<= 1;
+          );
+        );
+        old_code = in_code;
+      )"
+
+    # Composite frames onto persistent canvas according to disposal & transparency.
+    rm[0,-1]
+    $W,$H,1,4 => canvas
+    canvas_idx:=$N+1
+
+    repeat $N {
+      f:=$>
+      s_idx:=$f+1
+      left:={0,i(0,$f,0,0)}
+      top:={0,i(0,$f,0,1)}
+      fw:={0,i(0,$f,0,2)}
+      fh:={0,i(0,$f,0,3)}
+      ht:={0,i(0,$f,0,5)}
+      disp:={0,i(0,$f,0,7)}
+
+      if $disp==3" && "$f<$N-1 [$canvas_idx] => prev_canvas fi
+
+      if $ht
+        +channels[$s_idx] 3
+        j[$canvas_idx] [$s_idx],$left,$top,0,0,1,[-1],255
+        rm.
+      else
+        j[$canvas_idx] [$s_idx],$left,$top
+      fi
+
+      [$canvas_idx] mv. $s_idx rm[{$s_idx+1}]
+
+      if $f<$N-1
+        if $disp==2 $fw,$fh,1,4 j[$canvas_idx] .,$left,$top rm.
+        elif $disp==3 mv[prev_canvas] $canvas_idx rm[{$canvas_idx+1}]
+        fi
+      fi
+    }
+
+    rm[0,$canvas_idx]
+
+    # Drop alpha channel if all frames are completely opaque.
+    real_alpha=0
+    foreach { +channels 3 if im<255 real_alpha=1 fi rm. if $real_alpha break fi }
+    if !$real_alpha channels 0,2 fi
+    foreach { if $> => ${folder}${basename}_c$>${ext} else => "$1" fi }
+    e[0--3] "\rInput file '$1' at position "$pos" ("$!" images "{w}x{h}x{d}x{s}")".
+  }
+
 #@cli ig : eq. to 'input_glob'.
 +ig :
   v + _input_glob "$*"
