@@ -6069,13 +6069,8 @@ output_gif : check "isint(${2=0},0) && "\ # fps
 
       # Build GIF89a header + Global Color Table + NETSCAPE2.0 loop extension.
       0
-      eval "
-        # 'GIF89a' signature + Logical Screen Descriptor (256-color GCT = 0xF7)
-        da_push(#-1,
-          71, 73, 70, 56, 57, 97,
-          $W&255, ($W>>8)&255,
-          $H&255, ($H>>8)&255,
-          0xF7, $need_trans?255:0, 0)"
+      eval " # 'GIF89a' signature + Logical Screen Descriptor (256-color GCT = 0xF7)
+        da_push(#-1,71,73,70,56,57,97,$W&255,($W>>8)&255,$H&255,($H>>8)&255,0xF7,$need_trans?255:0,0)"
       da_freeze.
       +permute[pal_full] cxyz
       r. 1,768,1,1,-1
@@ -6085,12 +6080,7 @@ output_gif : check "isint(${2=0},0) && "\ # fps
         0
         eval "
           loops = $nb_loops==0?0:max(1,$nb_loops-1);
-          da_push(#-1,
-            0x21, 0xFF, 0x0B,
-            78,69,84,83,67,65,80,69,50,46,48,
-            0x03, 0x01,
-            loops&255, (loops>>8)&255,
-            0x00)"
+          da_push(#-1,0x21,0xFF,0x0B,78,69,84,83,67,65,80,69,50,46,48,3,1,loops&255,(loops>>8)&255,0)"
         da_freeze.
         a[-2,-1] y
       fi
@@ -6108,7 +6098,7 @@ output_gif : check "isint(${2=0},0) && "\ # fps
       effective_diff:=$is_frame_diff" && "!$alpha_needs_clear
       disposal_default:=$alpha_needs_clear?2:1
 
-      # 7. Per-frame metadata: [left, top, fw, fh, has_trans, disposal]
+      # Per-frame metadata: [left, top, fw, fh, has_trans, disposal]
       $N,1,1,6 => meta
       meta_idx:=$N+1
 
@@ -6167,7 +6157,7 @@ output_gif : check "isint(${2=0},0) && "\ # fps
       0x$N
       delay:=$N>1?max(1,round(100/$fps)):0
 
-      # 8. Parallel LZW compression: one frame per row y, writing to its own buffer #buf_idx
+      # Parallel LZW compression: one frame per row y, writing to its own buffer #buf_idx.
       1,$N,1,1,":
         img_idx = y;
         buf_idx = $buf0 + y;
@@ -6180,49 +6170,31 @@ output_gif : check "isint(${2=0},0) && "\ # fps
         disp = i(#$meta_idx,y,0,0,5);
 
         # Graphic Control Extension (8 bytes).
-        if ($N > 1 || ht,
-          da_push(#buf_idx,
-            0x21, 0xF9, 0x04,
-            (disp<<2)|ht,
-            $delay&255, ($delay>>8)&255,
-            ht?255:0,
-            0x00
-          );
-        );
+        $N>1 || ht?da_push(#buf_idx,0x21,0xF9,4,(disp<<2)|ht,$delay&255,($delay>>8)&255,ht?255:0,0);
 
         # Image Descriptor (10 bytes) + LZW Minimum Code Size (8).
-        da_push(#buf_idx,
-          0x2C,
-          left&255, (left>>8)&255,
-          top&255,  (top>>8)&255,
-          fw&255,   (fw>>8)&255,
-          fh&255,   (fh>>8)&255,
-          0x00,
-          8
-        );
+        da_push(#buf_idx,0x2C,left&255,(left>>8)&255,top&255,(top>>8)&255,fw&255,(fw>>8)&255,fh&255,(fh>>8)&255,0,8);
 
         # LZW compression using a thread-local hash table (prime size 8191).
         ht_key = vector8191(-1);
         ht_code = vector8191(0);
         sub = vector255(0);
-        sub_cnt = 0;
-        bitbuf = 0;
-        bitcnt = 0;
+        sub_cnt = bitbuf = bitcnt = 0;
 
         emit_byte(b) = (
           sub[sub_cnt++] = b;
-          if (sub_cnt == 255,
-            da_push(#buf_idx, 255);
-            for (sk = 0, sk < 255, ++sk, da_push(#buf_idx, sub[sk]));
+          if (sub_cnt==255,
+            da_push(#buf_idx,255);
+            for (sk = 0, sk<255, ++sk, da_push(#buf_idx,sub[sk]));
             sub_cnt = 0;
           );
         );
 
-        write_bits(c, nb) = (
+        write_bits(c,nb) = (
           bitbuf |= (c << bitcnt);
           bitcnt += nb;
-          while (bitcnt >= 8,
-            emit_byte(bitbuf & 255);
+          while (bitcnt>=8,
+            emit_byte(bitbuf&255);
             bitbuf >>= 8;
             bitcnt -= 8;
           );
@@ -6232,34 +6204,34 @@ output_gif : check "isint(${2=0},0) && "\ # fps
         next_code = 258;
         max_code = 512;
 
-        write_bits(256, code_size); # ClearCode
+        write_bits(256,code_size); # ClearCode
         npix = fw*fh;
-        prefix = cut(int(i[#img_idx, 0]), 0, 255);
+        prefix = cut(int(i[#img_idx,0]),0,255);
 
-        for (p = 1, p < npix, ++p,
-          k = cut(int(i[#img_idx, p]), 0, 255);
+        for (p = 1, p<npix, ++p,
+          k = cut(int(i[#img_idx,p]),0,255);
           key = (prefix << 8) | k;
-          h = (prefix*263 + k)%8191;
+          ih = (prefix*263 + k)%8191;
           found = -1;
-          while (ht_key[h] != -1,
-            if (ht_key[h] == key, found = ht_code[h]; break());
-            ++h; if (h >= 8191, h = 0);
+          while (ht_key[ih] != -1,
+            if (ht_key[ih]==key, found = ht_code[ih]; break());
+            ++ih; if (ih>=8191, ih = 0);
           );
           if (found != -1,
             prefix = found;
           ,
-            write_bits(prefix, code_size);
-            if (next_code < 4096,
-              ht_key[h] = key;
-              ht_code[h] = next_code;
-              if (next_code == max_code && code_size < 12,
+            write_bits(prefix,code_size);
+            if (next_code<4096,
+              ht_key[ih] = key;
+              ht_code[ih] = next_code;
+              if (next_code==max_code && code_size<12,
                 ++code_size;
                 max_code <<= 1;
               );
               ++next_code;
             ,
-              write_bits(256, code_size);
-              fill(ht_key, -1);
+              write_bits(256,code_size);
+              fill(ht_key,-1);
               code_size = 9;
               next_code = 258;
               max_code = 512;
@@ -6268,15 +6240,15 @@ output_gif : check "isint(${2=0},0) && "\ # fps
           );
         );
 
-        write_bits(prefix, code_size);
-        if (next_code == max_code && code_size < 12, ++code_size);
-        write_bits(257, code_size); # EOI
-        if (bitcnt > 0, emit_byte(bitbuf & 255));
-        if (sub_cnt > 0,
-          da_push(#buf_idx, sub_cnt);
-          for (sk = 0, sk < sub_cnt, ++sk, da_push(#buf_idx, sub[sk]));
+        write_bits(prefix,code_size);
+        if (next_code==max_code && code_size<12, ++code_size);
+        write_bits(257,code_size); # EOI
+        if (bitcnt>0, emit_byte(bitbuf&255));
+        if (sub_cnt>0,
+          da_push(#buf_idx,sub_cnt);
+          for (sk = 0, sk<sub_cnt, ++sk, da_push(#buf_idx,sub[sk]));
         );
-        da_push(#buf_idx, 0); # Image Data sub-block terminator
+        da_push(#buf_idx,0); # Image Data sub-block terminator
       "
 
       # Concatenate header, frame buffers and trailer, then write the GIF file.
