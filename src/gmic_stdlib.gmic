@@ -5987,6 +5987,307 @@ output_flo :
   }
   is_change 0
 
+#@cli output_gif : "filename",_fps>=0,_nb_loops>=0,0<=_dithering<=1,_is_frame_diff={ 0:Off | 1:On },2<=_max_colors<=256
+#@cli : Save selected image(s) as static or animated GIF89a file(s) without external dependencies.
+#@cli : - '_fps': frame rate in frames per second. If 0 and several images are selected, each image is saved as an \
+# independent numbered GIF file (default: 0).
+#@cli : - '_nb_loops': 0 for infinite loop, 1 to play once, >1 for exact count (default: 0).
+#@cli : - '_dithering': Floyd-Steinberg dithering strength in [0,1] (default: 0).
+#@cli : - '_frame_diff': crop and mask unchanged pixels across frames using transparency (default: 1).
+#@cli : - '_max_colors': maximum palette size in [2,256] (default: 256).
+#@cli : Default values: 'fps=0', 'nb_loops=0', 'dithering=0', 'is_frame_diff=1' and 'max_colors=256'.
+output_gif : check "isint(${2=0},0) && "\ # fps
+                   "isint(${3=0},0) && "\ # nb_loops
+                   "inrange(${4=0},0,1) && "\ # dithering
+                   "isbool(${5=1}) && "\ # is_frame_diff
+                   "isint(${6=256},2,256)" # max_colors
+  filename="$1" fps,nb_loops,dithering,is_frame_diff,max_colors:=${2-6}
+  if !$fps
+    if $!>1 e[0--4] "Output image$? as GIF file '$1'."
+    else e[0--4] "Output image$? as numbered GIF files '$1'."
+    fi
+  else
+    s0,s1="infinite looping",$nb_loops" loops"
+    t0,t1="no",""
+    e[0--3] "Output image$? as animated GIF files '$1', with "$fps" fps, "${s{!!$nb_loops}}", "\
+            "dithering "$dithering", "${t$is_frame_diff}" frame differences and "$max_colors" maximum colors."
+  fi
+  if !$! return fi
+
+  +l {
+    # If a single 3D volumetric stack is given, split it along Z into 2D frames
+    if $!==1" && "d>1 s z fi
+    N=$!
+
+    # If fps == 0 and multiple images are selected, save each frame as a numbered file
+    if !$fps" && "$N>1
+      repeat $N { filename $filename,$> output_gif[$>] ${},1,$nb_loops,$dithering,0,$max_colors }
+    else
+      # Normalize frame dimensions (W,H) and channels (RGB or RGBA).
+      has_alpha,W,H=0
+      foreach { if isin(s,2,4) has_alpha=1 fi W,H:=vmax([$W,$H],[w,h]) }
+      if max($W,$H)>65535 error[0--4] "GIF dimensions cannot exceed 65535x65535." fi
+      if $has_alpha to_rgba else to_rgb fi
+      foreach { if [w,h]!=[$W,$H] r $W,$H,1,100%,0,0,0.5,0.5 fi }
+      c 0,255 round
+
+      # Reserve index 255 for transparency when alpha or multi-frame diff is enabled.
+      need_trans:=$has_alpha" || "($N>1" && "$is_frame_diff)
+      nb_opaque:=min($max_colors,$need_trans?255:256)
+
+      # Compute a global color palette from a fast subsampling of frames.
+      step:=max(1,int($N/16))
+      +l[0-{$N-1}:$step] {
+        foreach { if max(w,h)>128 r {vmin([w,h],128)},1,100%,1 fi }
+        a x
+        if $has_alpha
+          1,1,1,3
+          eval.. >"A>=128?da_push(#-1,[R,G,B])"
+          da_freeze.
+          rm..
+          if !h rm. (0^0^0) fi
+        fi
+        colormap. $nb_opaque,1,2
+        round. c. 0,255
+      }
+      => pal_opq
+      +r[pal_opq] 256,1,1,3,0 => pal_full
+
+      # Quantize and index each frame (0..nb_opaque-1, and 255 for transparent pixels).
+      repeat $N {
+        if $has_alpha
+          +channels[$>] 3 lt. 128
+          channels[$>] 0,2
+          index[$>] [pal_opq],$dithering,0
+          f[$>] "i#-1?255:i"
+          rm.
+        else
+          index[$>] [pal_opq],$dithering,0
+        fi
+      }
+      rm[pal_opq]
+
+      # Build GIF89a header + Global Color Table + NETSCAPE2.0 loop extension.
+      0
+      eval "
+        # 'GIF89a' signature + Logical Screen Descriptor (256-color GCT = 0xF7)
+        da_push(#-1,
+          71, 73, 70, 56, 57, 97,
+          $W&255, ($W>>8)&255,
+          $H&255, ($H>>8)&255,
+          0xF7, $need_trans?255:0, 0)"
+      da_freeze.
+      +permute[pal_full] cxyz
+      r. 1,768,1,1,-1
+      rm[pal_full]
+      a[-2,-1] y
+      if $N>1" && "$nb_loops!=1
+        0
+        eval "
+          loops = $nb_loops==0?0:max(1,$nb_loops-1);
+          da_push(#-1,
+            0x21, 0xFF, 0x0B,
+            78,69,84,83,67,65,80,69,50,46,48,
+            0x03, 0x01,
+            loops&255, (loops>>8)&255,
+            0x00)"
+        da_freeze.
+        a[-2,-1] y
+      fi
+      => hdr
+
+      # Check whether alpha requires clearing previous frame (disposal=2) between frames.
+      alpha_needs_clear=0
+      if $has_alpha" && "$N>1" && "$is_frame_diff
+        repeat $N-1 {
+          t:=$>+1 p:=$<
+          eval[$t] >"if (i==255 && i(#$p,x,y)!=255,set('alpha_needs_clear',1); break())"
+          if $alpha_needs_clear break fi
+        }
+      fi
+      effective_diff:=$is_frame_diff" && "!$alpha_needs_clear
+      disposal_default:=$alpha_needs_clear?2:1
+
+      # 7. Per-frame metadata: [left, top, fw, fh, has_trans, disposal]
+      $N,1,1,6 => meta
+      meta_idx:=$N+1
+
+      =[$meta_idx] 0,0,0,0,0
+      =[$meta_idx] 0,0,0,0,1
+      =[$meta_idx] $W,0,0,0,2
+      =[$meta_idx] $H,0,0,0,3
+      =[$meta_idx] {0,$need_trans?(iM==255):0},0,0,0,4
+      =[$meta_idx] {$N>1?$disposal_default:0},0,0,0,5
+
+      # Reverse pass (N-1 -> 1) to crop and mask unchanged pixels without duplicating frames
+      repeat $N-1 {
+        t:=$N-1-$> p:=$t-1
+        if $effective_diff
+          eval[$t] >"
+            begin(x0 = w; y0 = h; x1 = -1; y1 = -1);
+            i!=i(#$p,x,y)?(
+              if(x<x0,x0=x); if(x>x1,x1=x);
+              if(y<y0,y0=y); if(y>y1,y1=y);
+            );
+            end(set('x0',x0);set('y0',y0);set('x1',x1);set('y1',y1))"
+          if $x1<$x0
+            r[$t] 1,1,1,1,0 f[$t] 255
+            =[$meta_idx] 0,$t,0,0,0
+            =[$meta_idx] 0,$t,0,0,1
+            =[$meta_idx] 1,$t,0,0,2
+            =[$meta_idx] 1,$t,0,0,3
+            =[$meta_idx] 1,$t,0,0,4
+            =[$meta_idx] $disposal_default,$t,0,0,5
+          else
+            z[$t] $x0,$y0,$x1,$y1
+            f[$t] >"
+              begin(ht = 0);
+              v = i;
+              v==i(#$p,x+$x0,y+$y0)?(ht = 1; 255):(if(v==255,ht = 1); v);
+              end(set('ht',ht))"
+            =[$meta_idx] $x0,$t,0,0,0
+            =[$meta_idx] $y0,$t,0,0,1
+            =[$meta_idx] {$t,w},$t,0,0,2
+            =[$meta_idx] {$t,h},$t,0,0,3
+            =[$meta_idx] $ht,$t,0,0,4
+            =[$meta_idx] $disposal_default,$t,0,0,5
+          fi
+        else
+          =[$meta_idx] 0,$t,0,0,0
+          =[$meta_idx] 0,$t,0,0,1
+          =[$meta_idx] $W,$t,0,0,2
+          =[$meta_idx] $H,$t,0,0,3
+          =[$meta_idx] {$t,$need_trans?(iM==255):0},$t,0,0,4
+          =[$meta_idx] $disposal_default,$t,0,0,5
+        fi
+      }
+
+      # Current stack: [0..N-1]=frames, [N]=hdr, [N+1]=meta.
+      buf0:=$N+2
+      0x$N
+      delay:=$N>1?max(1,round(100/$fps)):0
+
+      # 8. Parallel LZW compression: one frame per row y, writing to its own buffer #buf_idx
+      1,$N,1,1,":
+        img_idx = y;
+        buf_idx = $buf0 + y;
+
+        left = i(#$meta_idx,y,0,0,0);
+        top = i(#$meta_idx,y,0,0,1);
+        fw = i(#$meta_idx,y,0,0,2);
+        fh = i(#$meta_idx,y,0,0,3);
+        ht = i(#$meta_idx,y,0,0,4);
+        disp = i(#$meta_idx,y,0,0,5);
+
+        # Graphic Control Extension (8 bytes).
+        if ($N > 1 || ht,
+          da_push(#buf_idx,
+            0x21, 0xF9, 0x04,
+            (disp<<2)|ht,
+            $delay&255, ($delay>>8)&255,
+            ht?255:0,
+            0x00
+          );
+        );
+
+        # Image Descriptor (10 bytes) + LZW Minimum Code Size (8).
+        da_push(#buf_idx,
+          0x2C,
+          left&255, (left>>8)&255,
+          top&255,  (top>>8)&255,
+          fw&255,   (fw>>8)&255,
+          fh&255,   (fh>>8)&255,
+          0x00,
+          8
+        );
+
+        # LZW compression using a thread-local hash table (prime size 8191).
+        ht_key = vector8191(-1);
+        ht_code = vector8191(0);
+        sub = vector255(0);
+        sub_cnt = 0;
+        bitbuf = 0;
+        bitcnt = 0;
+
+        emit_byte(b) = (
+          sub[sub_cnt++] = b;
+          if (sub_cnt == 255,
+            da_push(#buf_idx, 255);
+            for (sk = 0, sk < 255, ++sk, da_push(#buf_idx, sub[sk]));
+            sub_cnt = 0;
+          );
+        );
+
+        write_bits(c, nb) = (
+          bitbuf |= (c << bitcnt);
+          bitcnt += nb;
+          while (bitcnt >= 8,
+            emit_byte(bitbuf & 255);
+            bitbuf >>= 8;
+            bitcnt -= 8;
+          );
+        );
+
+        code_size = 9;
+        next_code = 258;
+        max_code = 512;
+
+        write_bits(256, code_size); # ClearCode
+        npix = fw*fh;
+        prefix = cut(int(i[#img_idx, 0]), 0, 255);
+
+        for (p = 1, p < npix, ++p,
+          k = cut(int(i[#img_idx, p]), 0, 255);
+          key = (prefix << 8) | k;
+          h = (prefix*263 + k)%8191;
+          found = -1;
+          while (ht_key[h] != -1,
+            if (ht_key[h] == key, found = ht_code[h]; break());
+            ++h; if (h >= 8191, h = 0);
+          );
+          if (found != -1,
+            prefix = found;
+          ,
+            write_bits(prefix, code_size);
+            if (next_code < 4096,
+              ht_key[h] = key;
+              ht_code[h] = next_code;
+              if (next_code == max_code && code_size < 12,
+                ++code_size;
+                max_code <<= 1;
+              );
+              ++next_code;
+            ,
+              write_bits(256, code_size);
+              fill(ht_key, -1);
+              code_size = 9;
+              next_code = 258;
+              max_code = 512;
+            );
+            prefix = k;
+          );
+        );
+
+        write_bits(prefix, code_size);
+        if (next_code == max_code && code_size < 12, ++code_size);
+        write_bits(257, code_size); # EOI
+        if (bitcnt > 0, emit_byte(bitbuf & 255));
+        if (sub_cnt > 0,
+          da_push(#buf_idx, sub_cnt);
+          for (sk = 0, sk < sub_cnt, ++sk, da_push(#buf_idx, sub[sk]));
+        );
+        da_push(#buf_idx, 0); # Image Data sub-block terminator
+      "
+
+      # Concatenate header, frame buffers and trailer, then write the GIF file.
+      rm[0-{$N-1},$meta_idx,-1]
+      da_freeze[1--1]
+      (59) # GIF trailer ';' (0x3B)
+      a y o raw:$filename,uint8
+    fi
+    rm
+  }
+
 #@cli output_ggr : filename,_gradient_name
 #@cli : Output selected images as .ggr gradient files (GIMP).
 #@cli : If no gradient name is specified, it is deduced from the filename.
