@@ -15138,7 +15138,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                          g_list.size(),
                          g_list[0].width(),g_list[0].height(),
                          g_list[0].depth(),g_list[0].spectrum(),
-                         last==1?"":"(...),",last,
+                         last==1?"":"(...), ",last,
                          g_list[last].width(),g_list[last].height(),
                          g_list[last].depth(),g_list[last].spectrum());
         } else {
