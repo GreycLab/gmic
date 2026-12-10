@@ -16793,13 +16793,6 @@ direction2rgb :
     a c hsv2rgb => $nm
   }
 
-#@cli ditheredbw
-#@cli : Create dithered B&W version of selected images.
-#@cli : $ image.jpg +equalize ditheredbw[-1]
-ditheredbw :
-  e[^-1] "Create dithered B&W version of image$?."
-  foreach { split_opacity luminance[0] n[0] 0,255 (0,255) index[0] .,1,1 rm. a c }
-
 #@cli fc : eq. to 'fill_color'.
 fc :
   _gmic_s="$?" v + _fill_color $*
@@ -54158,27 +54151,256 @@ _fx_colorize_lineart_smart :
     fi
   } }
 
-#@gui Dithering : fx_ditheredbw, fx_ditheredbw(0)
+#@gui Dithering : fx_ditheredbw_generic, fx_ditheredbw_generic_preview(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
-# Converts the image to 1-bit B&W using a dithering algorithm.
+# Converts the image to dithered B&W, duotone, or quantized color using various dithering patterns.
 #@gui : "}, sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Tone & Pre-Processing:</b></span></small>")
 #@gui : Brightness (%) = ~float(0,-100,100)
 #@gui : Contrast (%) = ~float(0,-100,100)
 #@gui : Gamma (%) = ~float(0,-100,100)
-#@gui : Hue = ~float(0,0,360)
-#@gui : Saturation (%) = ~float(0,0,100)
-#@gui : Smoothness = float(0,0,10)
+#@gui : Smoothness (px) = float(0,0,10)
+#@gui : Pre-Sharpen (%) = float(0,0,100)
+#@gui : Invert Pattern = bool(0)
 #@gui : sep = separator()
-#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
-fx_ditheredbw :
-  foreach {
-    split_opacity l[0] {
-      luminance  adjust_colors ${1-3} b $6
-      ditheredbw
-      if $4" || "$5 / 255 i[0] 100%,100%,1,2 fc[0] $4,{$5%} a c hsv2rgb fi
+#@gui : note = note("<small><span color="#CC3300"><b>Dithering:</b></span></small>")
+#@gui : Algorithm = ~choice{"Floyd-Steinberg","Atkinson","Jarvis-Judice-Ninke","Stucki","Burkes",\
+# "Sierra (3-Row)","Sierra Lite","Ordered (Bayer 2x2)","Ordered (Bayer 4x4)",\
+# "Ordered (Bayer 8x8)","Ordered (Clustered Dot 4x4)","Ordered (Halftone 8x8)",\
+# "Ordered (Diagonal Lines 4x4)","Ordered (Crosshatch 8x8)","White Noise",\
+# "Interleaved Gradient Noise","Simple Threshold"}
+#@gui : Strength (%) = float(100,0,150)
+#@gui : Serpentine Scan = bool(1)
+#@gui : Quantization Levels = ~int(2,2,8)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Dot Geometry:</b></span></small>")
+#@gui : Dot Size (px) = ~int(1,1,16)
+#@gui : Dot Shape = ~choice("Square","Circle","Rounded Square","Diamond")
+#@gui : Dot Fill (%) = float(100,40,100)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Colors:</b></span></small>")
+#@gui : Color Mode = ~choice("Duotone","RGB Channels")
+#@gui : Dark Color = ~color(0,0,0,255)
+#@gui : Light Color = ~color(255,255,255,255)
+#@gui : sep = separator()
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/10</i>.</small>")
+__fx_ditheredbw_generic :
+  bri,con,gam,smo,shp,inv,algo,str,serp,lvls,dsz,dshp,dfill,cmode,dr,dg,db,da,lr,lg,lb,la=${1-22}
+
+fx_ditheredbw_generic :
+  __$0 $*
+  foreach { nm={n}
+    split_opacity
+    l[0] {
+      ow,oh:=w,h
+      if !$cmode luminance fi
+      adjust_colors $bri,$con,$gam
+      if $smo>0 b $smo fi
+      if $shp>0 sharpen {$shp*3} c 0,255 fi
+      if $inv f "255 - i" fi
+      c 0,255
+      if $dsz>1
+        nw,nh:=vmax(1,round([w,h]/$dsz))
+        r $nw,$nh,1,100%,2
+      fi
+      s c foreach { _$0 $algo,$str,$serp,$lvls } a c
+
+      if $dsz==1" || "(!$dshp" && "$dfill==100)
+        if $dsz>1 r $ow,$oh,1,100%,1 fi
+      else
+        $ow,$oh,1,{0,s},"
+          begin(
+            const cw = $ow/w#0;
+            const ch = $oh/h#0;
+            const rad = 0.5*$dfill%;
+            const aa = min(cw,ch);
+          );
+          fx = (x + 0.5)/cw;
+          fy = (y + 0.5)/ch;
+          cx = cut(int(fx),0,w#0 - 1);
+          cy = cut(int(fy),0,h#0 - 1);
+          ux = (fx - cx) - 0.5;
+          uy = (fy - cy) - 0.5;
+          dist = !$dshp?(max(abs(ux),abs(uy)) - rad):
+                 $dshp==1?(hypot(ux,uy) - rad):
+                 $dshp==2?(cr = 0.35*rad; b = rad - cr; hypot(max(abs(ux) - b,0),max(abs(uy) - b,0)) - cr):
+                 (abs(ux) + abs(uy) - rad)/sqrt(2);
+          m = !$dshp?(dist<=0):cut(0.5 - dist*aa,0,1);
+          m*i(#0,cx,cy,0,c)"
+        rm..
+      fi
+      if $inv f "255 - i" fi
+      if !$cmode
+        has_col:=$dr!=$dg||$dg!=$db||$lr!=$lg||$lg!=$lb
+        has_alp:=$da<255||$la<255
+        if $has_col
+          if $has_alp
+            100%,100%,1,4,"
+              t = i(#0,x,y)/255;
+              a0 = $da/255;
+              a1 = $la/255;
+              a = lerp(a0,a1,t);
+              rgb = a>0?lerp([ $dr,$dg,$db ]*a0,[ $lr,$lg,$lb ]*a1,t)/a:[ 0,0,0 ];
+              [ rgb,255*a ]"
+          else
+            100%,100%,1,3,"t = i(#0,x,y)/255; lerp([ $dr,$dg,$db ],[ $lr,$lg,$lb ],t)"
+          fi
+          rm..
+        elif $has_alp
+          100%,100%,1,2,"
+            t = i(#0,x,y)/255;
+            a0 = $da/255;
+            a1 = $la/255;
+            a = lerp(a0,a1,t);
+            g = a>0?lerp($dr*a0,$lr*a1,t)/a:0;
+            [ g,255*a ]"
+          rm..
+        elif $dr!=0" || "$lr!=255
+          f "lerp($dr,$lr,i/255)"
+        fi
+      fi
     }
-    a c
+    if !$cmode" && "($da<255" || "$la<255) k[0] else a c fi
+    => $nm
   }
+
+fx_ditheredbw_generic_preview :
+  __fx_ditheredbw_generic $*
+  fx_ditheredbw_generic $*
+  s:=$algo<=6?2:1
+  d:=$dsz>1?2:1
+  v:=$cmode?1:2
+  u "{}{}{}{}{}{}"\
+    "{}{}{}_"$s"{}"\
+    "{}{}_"$d"{}_"$d\
+    "{}{}_"$v"{}_"$v
+
+_fx_ditheredbw_generic :
+  algo,str,serp,lvls=${1-4}
+  if $algo<=6
+    eval "
+      const W = w#0;
+      const H = h#0;
+      const step = 255/($lvls - 1);
+      const strength = $str%;
+      if (!$algo,
+        ntaps = 4;
+        dx = [ 1,-1,0,1,0,0,0,0,0,0,0,0];
+        dy = [ 0,1,1,1,0,0,0,0,0,0,0,0];
+        wt = [ 7,3,5,1,0,0,0,0,0,0,0,0]/16;
+      ,if ($algo==1,
+        ntaps = 6;
+        dx = [1,2,-1,0,1,0,0,0,0,0,0,0];
+        dy = [0,0,1,1,1,2,0,0,0,0,0,0];
+        wt = [1,1,1,1,1,1,0,0,0,0,0,0]/8;
+      ,if ($algo==2,
+        ntaps = 12;
+        dx = [1,2,-2,-1,0,1,2,-2,-1,0,1,2];
+        dy = [0,0,1,1,1,1,1,2,2,2,2,2];
+        wt = [7,5,3,5,7,5,3,1,3,5,3,1]/48;
+      ,if ($algo==3,
+        ntaps = 12;
+        dx = [1,2,-2,-1,0,1,2,-2,-1,0,1,2];
+        dy = [0,0,1,1,1,1,1,2,2,2,2,2];
+        wt = [8,4,2,4,8,4,2,1,2,4,2,1]/42;
+      ,if ($algo==4,
+        ntaps = 7;
+        dx = [1,2,-2,-1,0,1,2,0,0,0,0,0];
+        dy = [0,0,1,1,1,1,1,0,0,0,0,0];
+        wt = [8,4,2,4,8,4,2,0,0,0,0,0]/32;
+      ,if ($algo==5,
+        ntaps = 10;
+        dx = [1,2,-2,-1,0,1,2,-1,0,1,0,0];
+        dy = [0,0,1,1,1,1,1,2,2,2,0,0];
+        wt = [5,3,2,4,5,4,2,2,3,2,0,0]/32;
+      ,
+        ntaps = 3;
+        dx = [1,-1,0,0,0,0,0,0,0,0,0,0];
+        dy = [0,1,1,0,0,0,0,0,0,0,0,0];
+        wt = [2,1,1,0,0,0,0,0,0,0,0,0]/4;
+      ))))));
+      for (py = 0, py<H, ++py,
+        rev = $serp && (py%2);
+        dir = rev?-1:1;
+        xstart = rev?(W - 1):0;
+        for (px = xstart, px >= 0 && px<W, px += dir,
+          oldv = cut(i(#0,px,py),-255,510);
+          newv = round(cut(oldv,0,255)/step)*step;
+          i(#0,px,py) = newv;
+          err = (oldv - newv)*strength;
+          for (k = 0, k<ntaps, ++k,
+            nx = px + dir*dx[k];
+            ny = py + dy[k];
+            if (nx >= 0 && nx<W && ny<H,
+              i(#0,nx,ny) += err*wt[k];
+            );
+          );
+        );
+      )"
+  elif $algo<=13
+    if $algo==7
+      2,2,1,1,"xc = xor(x,y); v = ((xc&1)<<1) | (y&1); (v + 0.5)/4"
+    elif $algo==8
+      4,4,1,1,"
+        xc = xor(x,y);
+        v = 0;
+        repeat (2,k,v = (v<<2) | (((xc>>k)&1)<<1) | ((y>>k)&1));
+        (v + 0.5)/16"
+    elif $algo==9
+      8,8,1,1,"
+        xc = xor(x,y);
+        v = 0;
+        repeat (3,k,v = (v<<2) | (((xc>>k)&1)<<1) | ((y>>k)&1));
+        (v + 0.5)/64"
+    elif $algo==10
+      (12,5,6,13;4,0,1,7;11,3,2,8;15,10,9,14) f. "(i + 0.5)/16"
+    elif $algo==11
+      8,8,1,1,"
+        xc = xor(x,y);
+        b = 0;
+        repeat (3,k,b = (b<<2) | (((xc>>k)&1)<<1) | ((y>>k)&1));
+        hypot(x - 3.5,y - 3.5) + 0.002*b"
+      n. {[0.5,63.5]/64}
+    elif $algo==12
+      (0,4,8,12;6,10,14,2;9,13,1,5;15,3,7,11) f. "(i + 0.5)/16"
+    else
+      8,8,1,1,"
+        xc = xor(x,y);
+        b = 0;
+        repeat (3,k,b = (b<<2) | (((xc>>k)&1)<<1) | ((y>>k)&1));
+        d1 = abs(((x + y)%8) - 3.5);
+        d2 = abs(((x - y + 8)%8) - 3.5);
+        min(d1,d2) + 0.005*b"
+      n. {[0.5,63.5]/64}
+    fi
+    f.. "
+      begin(
+        step = 255/($lvls - 1);
+        amp = $str%*step;
+        mw = w#1;
+        mh = h#1;
+      );
+      m = i(#1,x%mw,y%mh);
+      v = i + amp*(m - 0.5);
+      round(cut(v,0,255)/step)*step"
+    rm.
+  else
+    f "
+      begin(
+        const step = 255/($lvls - 1);
+        const amp = $str%*step;
+      );
+      m = ($algo==14)?(
+        h = sin(x*12.9898 + y*78.233)*43758.5453;
+        h - floor(h)
+      ):(($algo==15)?(
+        t = 0.06711056*x + 0.00583715*y;
+        h = 52.9829189*(t - floor(t));
+        h - floor(h)
+      ):0.5);
+      v = i + amp*(m - 0.5);
+      round(cut(v,0,255)/step)*step"
+  fi
 
 #@gui Engrave : fx_engrave, fx_engrave_preview(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
