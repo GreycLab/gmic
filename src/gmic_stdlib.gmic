@@ -5431,10 +5431,10 @@ _input_bytes :
           if (blk==0x2C, # Image Descriptor
             if (pos+9>=$nbytes, break());
             left = i[#0,pos] | (i[#0,pos+1]<<8);
-            top  = i[#0,pos+2] | (i[#0,pos+3]<<8);
-            fw   = i[#0,pos+4] | (i[#0,pos+5]<<8);
-            fh   = i[#0,pos+6] | (i[#0,pos+7]<<8);
-            ip   = i[#0,pos+8];
+            top = i[#0,pos+2] | (i[#0,pos+3]<<8);
+            fw = i[#0,pos+4] | (i[#0,pos+5]<<8);
+            fh = i[#0,pos+6] | (i[#0,pos+7]<<8);
+            ip = i[#0,pos+8];
             pos+=9;
 
             lct_flag = (ip>>7)&1;
@@ -5488,17 +5488,17 @@ _input_bytes :
     repeat $N { {1,i(0,$>,0,2)},{1,i(0,$>,0,3)},1,4 }
 
     1,$N,1,1,":
-      out_idx    = $out0 + y;
-      whd_out    = whd#out_idx;
-      fw         = i(#1,0,y,0,2);
-      fh         = i(#1,0,y,0,3);
+      out_idx = $out0 + y;
+      whd_out = whd#out_idx;
+      fw = i(#1,0,y,0,2);
+      fh = i(#1,0,y,0,3);
       interlaced = i(#1,0,y,0,4);
-      has_trans  = i(#1,0,y,0,5);
-      trans_idx  = i(#1,0,y,0,6);
-      lct_off    = i(#1,0,y,0,9) + (i(#1,0,y,0,10)<<16);
-      lct_size   = i(#1,0,y,0,11);
-      min_cs     = i(#1,0,y,0,12);
-      pos        = i(#1,0,y,0,13) + (i(#1,0,y,0,14)<<16);
+      has_trans = i(#1,0,y,0,5);
+      trans_idx = i(#1,0,y,0,6);
+      lct_off = i(#1,0,y,0,9) + (i(#1,0,y,0,10)<<16);
+      lct_size = i(#1,0,y,0,11);
+      min_cs = i(#1,0,y,0,12);
+      pos = i(#1,0,y,0,13) + (i(#1,0,y,0,14)<<16);
 
       # Cache active color table (LCT or GCT) in thread-local vectors.
       pal_r = vector256(0);
@@ -5642,13 +5642,7 @@ _input_bytes :
     repeat $N {
       f:=$>
       s_idx:=$f+1
-      left:={0,i(0,$f,0,0)}
-      top:={0,i(0,$f,0,1)}
-      fw:={0,i(0,$f,0,2)}
-      fh:={0,i(0,$f,0,3)}
-      ht:={0,i(0,$f,0,5)}
-      disp:={0,i(0,$f,0,7)}
-
+      left,top,fx,fh,ht,disp={0,v=I[$f];[v[0,4],v[5],v[7]]}
       if $disp==3" && "$f<$N-1 [$canvas_idx] => prev_canvas fi
 
       if $ht
