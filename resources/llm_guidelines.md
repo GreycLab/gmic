@@ -20,7 +20,7 @@
 13. Double-quoted math expressions (e.g., in `fill`, `eval`) may span multiple lines for readability. Follow these spacing rules:
     - **Add spaces** around `=`, `+`, `-`, and after commas in control-flow functions (`for ()`, `while ()`, `do ()`, `if ()`, `repeat()`, `fill()`, `expr()`).
     - **Omit spaces** around `*`, `/`, `==`, `>=`, `<=`, `>`, `<`, `%`, `?`, `:`, and after commas in regular function calls (`f(x,y,z)`).
-    - **Omit spaces before parentheses** when calling a function (`f(x,y)`, not `f (x,y)`), except for control-flow functions (`for ()`, `while ()`, `do ()` and `if ()`).
+    - **Omit spaces before parentheses** when calling a function (`f(x,y)`, not `f (x,y)`), except for control-flow functions (`for ()`, `while ()`, `do ()`, `repeat ()` and `if ()`).
     - Example: `z = (x*y + 5)%8` (not `z = (x * y + 5) % 8`).
 14. Use `%` instead of `/100` (`x%`, not `x/100`), and `°` instead of `*pi/180` (`angle°`, not `angle*pi/180`).
 15. `mod()` and `clamp()` do not exist; use `%` (`x%y`) and `cut(value,min,max)` instead.
