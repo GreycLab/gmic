@@ -33634,6 +33634,17 @@ nn_lib :
 
     nn_fc_init_backward(OUT,IN,weight_decay) = (
       const OUT#_weight_decay = weight_decay;
+      OUT#_groups==1?(
+        OUT#_params_t = transpose(OUT#_params,size(IN#));
+      ):(
+        OUT#_params_t = vector(#size(OUT#_params));
+        repeat (OUT#_groups,_nn_k,
+          _nn_off = _nn_k*OUT#_outg*OUT#_ing;
+          copy(OUT#_params_t[_nn_off],
+               transpose(OUT#_params[_nn_off,OUT#_outg*OUT#_ing],OUT#_ing),
+               OUT#_outg*OUT#_ing);
+        );
+      );
       batch_d#OUT#_params = vector(#size(OUT#_params));
       batch_d#OUT#_biases = vector(#size(OUT#_biases));
     );
@@ -33641,7 +33652,7 @@ nn_lib :
     nn_fc_backward(OUT,IN) = (
       nn_define_backward(IN#);
       OUT#_groups==1?(
-        d#IN+=mul(transpose(OUT#_params,size(IN#)),d#OUT);
+        d#IN+=mul(OUT#_params_t,d#OUT);
         d#OUT#_params = mul(d#OUT,IN#,size(IN#));
       ):(
         d#OUT#_params = vector(#size(OUT#_params));
@@ -33651,7 +33662,7 @@ nn_lib :
 
           # Gradient w.r.t. the input (accumulated).
           copy(d#IN[_nn_ii],
-               mul(transpose(OUT#_params[_nn_oo*OUT#_ing,OUT#_outg*OUT#_ing],OUT#_ing),d#OUT[_nn_oo,OUT#_outg]),
+               mul(OUT#_params_t[_nn_oo*OUT#_ing,OUT#_outg*OUT#_ing],d#OUT[_nn_oo,OUT#_outg]),
                OUT#_ing,1,1,-1);
 
           # Gradient w.r.t. the weights of the group (outer product).
