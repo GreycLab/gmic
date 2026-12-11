@@ -14164,10 +14164,10 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
 
         // Empty image(s).
         if (nb==1)
-          print(0,"Input empty image at position%s",
+          print(0,"Input empty image at position%s.",
                 _gmic_selection.data());
         else
-          print(0,"Input %u empty images at position%s",
+          print(0,"Input %u empty images at position%s.",
                 nb,_gmic_selection.data());
         g_list.assign(nb);
         CImg<char>::string("[empty]").move_to(g_list_c);
@@ -14274,9 +14274,8 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                                       unroll_axis=='y' || unroll_axis==';'?'y':
                                       unroll_axis=='z' || unroll_axis=='/'?'z':'c');
           else if (*permute_axes) img.permute_axes(permute_axes);
-          print(0,"Input image at position%s, with values %s",
-                _gmic_selection.data(),
-                gmic_argument_text_printed());
+          print(0,"Input image with values %s at position%s.",
+                gmic_argument_text_printed(),_gmic_selection.data());
         }
         img.move_to(g_list);
         CImg<char>::string(arg_input).move_to(g_list_c);
@@ -14293,7 +14292,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
 
         // Image-encoded variable.
         print(0,
-              "Input image from variable '%s', at position%s",
+              "Input image from variable '%s', at position%s.",
               argx,_gmic_selection.data());
         unsigned int l_value = 0;
         const CImg<char> svalue = get_variable(argx,0,0,&l_value);
@@ -14332,12 +14331,12 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
         CImg<char> s_tmp;
         if (is_verbose) selection2string(inds,1,s_tmp);
         if (nb!=1)
-          print(0,"Input %u copies of image%s at position%s",
+          print(0,"Input %u copies of image%s at position%s.",
                 (unsigned int)nb,
                 s_tmp.data(),
                 _gmic_selection.data());
         else
-          print(0,"Input copy of image%s at position%s",
+          print(0,"Input copy of image%s at position%s.",
                 s_tmp.data(),
                 _gmic_selection.data());
 
@@ -14408,13 +14407,13 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           } else std::strcpy(s_values_text,s_values);
 
           if (nb==1)
-            print(0,"Input image at position%s, with values '%s'",
-                  _gmic_selection.data(),s_values_text.data());
+            print(0,"Input image with values '%s' at position%s.",
+                  s_values_text.data(),_gmic_selection.data());
           else
-            print(0,"Input %u images at position%s, with values '%s'",
-                  nb,_gmic_selection.data(),s_values_text.data());
+            print(0,"Input %u images with values '%s' at position%s.",
+                  nb,s_values_text.data(),_gmic_selection.data());
         } else
-          print(0,"Input black image at position%s",
+          print(0,"Input black image at position%s.",
                 _gmic_selection.data());
         CImg<T> new_image(idx,idy,idz,idc);
         if (s_values) {
@@ -14460,7 +14459,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           try {
             cimg::load_network(_filename,filename_tmp,network_timeout,true);
           } catch (CImgIOException&) {
-            print(0,"Input file '%s' at position%s",
+            print(0,"Input file '%s' at position%s.",
                   filename0,
                   _gmic_selection.data());
             error(true,0,0,
@@ -14523,7 +14522,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           } else if (!std::strcmp("off",uext) || (file_type && !std::strcmp(file_type,"off"))) {
 
             // 3D object .off file.
-            print(0,"Input 3D object '%s' at position%s",
+            print(0,"Input 3D object '%s' at position%s.",
                   filename0,_gmic_selection.data());
 
             if (*options)
@@ -14565,14 +14564,14 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 if (z0==-1 && z1==-1) {
                   if (y0==-1 && y1==-1) {
                     if (x0==-1 && x1==-1) {
-                      print(0,"Input crop [%d] -> [%d] of file '%s' at position%s",
+                      print(0,"Input crop [%d] -> [%d] of file '%s' at position%s.",
                             (int)n0,(int)n1,
                             filename0,_gmic_selection.data());
                       g_list.load_cimg(filename,
                                        (unsigned int)n0,(unsigned int)n1,
                                        0U,0U,0U,0U,~0U,~0U,~0U,~0U);
                     } else {
-                      print(0,"Input crop [%d](%d) -> [%d](%d) of file '%s' at position%s",
+                      print(0,"Input crop [%d](%d) -> [%d](%d) of file '%s' at position%s.",
                             (int)n0,(int)x0,(int)n1,(int)x1,
                             filename0,_gmic_selection.data());
                       g_list.load_cimg(filename,
@@ -14581,7 +14580,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                                        (unsigned int)x1,~0U,~0U,~0U);
                     }
                   } else {
-                    print(0,"Input crop [%d](%d,%d) -> [%d](%d,%d) of file '%s' at position%s",
+                    print(0,"Input crop [%d](%d,%d) -> [%d](%d,%d) of file '%s' at position%s.",
                           (int)n0,(int)n1,(int)x0,(int)y0,(int)x1,(int)y1,
                           filename0,_gmic_selection.data());
                     g_list.load_cimg(filename,
@@ -14591,7 +14590,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                   }
                 } else {
                   print(0,"Input crop [%d](%d,%d,%d) -> [%d](%d,%d,%d) of file '%s' "
-                        "at position%s",
+                        "at position%s.",
                         (int)n0,(int)n1,(int)x0,(int)y0,(int)z0,(int)x1,(int)y1,(int)z1,
                         filename0,_gmic_selection.data());
                   g_list.load_cimg(filename,
@@ -14601,7 +14600,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 }
               } else {
                 print(0,"Input crop [%d](%d,%d,%d,%d) -> [%d](%d,%d,%d,%d) of file '%s' "
-                      "at position%s",
+                      "at position%s.",
                       (int)n0,(int)n1,
                       (int)x0,(int)y0,(int)z0,(int)c0,
                       (int)x1,(int)y1,(int)z1,(int)c1,
@@ -14628,7 +14627,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                     filename0,options.data());
 
           } else if (!std::strcmp(uext,"gmz")) {
-            print(0,"Input file '%s' at position%s",
+            print(0,"Input file '%s' at position%s.",
                   filename0,
                   _gmic_selection.data());
             g_list.load_cimg(filename);
@@ -14658,7 +14657,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                     filename0);
 
           } else if (!std::strcmp(uext,"cimg") || !std::strcmp(uext,"cimgz")) {
-            print(0,"Input file '%s' at position%s",
+            print(0,"Input file '%s' at position%s.",
                   filename0,
                   _gmic_selection.data());
             g_list.load_cimg(filename);
@@ -14708,12 +14707,12 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 _first_frame = (unsigned int)first_frame,
                 _last_frame = last_frame>=0?(unsigned int)last_frame:~0U;
               if (_last_frame!=~0U)
-                print(0,"Input frames %u...%u:%g of file '%s' at position%s",
+                print(0,"Input frames %u...%u:%g of file '%s' at position%s.",
                       _first_frame,_last_frame,step,
                       filename0,
                       _gmic_selection.data());
               else
-                print(0,"Input frames %u...(last):%g of file '%s' at position%s",
+                print(0,"Input frames %u...(last):%g of file '%s' at position%s.",
                       _first_frame,step,
                       filename0,
                       _gmic_selection.data());
@@ -14723,13 +14722,13 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                        first_frame>=0) {
               // Read a single frame.
               const unsigned int _first_frame = (unsigned int)first_frame;
-              print(0,"Input frame %u of file '%s' at position%s",
+              print(0,"Input frame %u of file '%s' at position%s.",
                     _first_frame,filename0,
                     _gmic_selection.data());
               g_list.load_video(filename,_first_frame,_first_frame);
             } else if (!*options) {
               // Read all frames.
-              print(0,"Input all frames of file '%s' at position%s",
+              print(0,"Input all frames of file '%s' at position%s.",
                     filename0,
                     _gmic_selection.data());
               g_list.load_video(filename);
@@ -14775,11 +14774,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                       filename0,dx,dy,dz,dc);
 
               if (offset)
-                print(0,"Input raw file '%s' (offset: " cimg_fuint64 ") with type '%s' at position%s",
+                print(0,"Input raw file '%s' (offset: " cimg_fuint64 ") with type '%s' at position%s.",
                       filename0,offset,stype,
                       _gmic_selection.data());
               else
-                print(0,"Input raw file '%s' with type '%s' at position%s",
+                print(0,"Input raw file '%s' with type '%s' at position%s.",
                       filename0,stype,
                       _gmic_selection.data());
 
@@ -14831,7 +14830,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               if (err>4) { // Load multiple frames
                 last_frame = cimg::round(last_frame);
                 step = cimg::round(step);
-                print(0,"Input frames %g...%g:%g of YUV-%u:%u:%u file '%s' at position%s",
+                print(0,"Input frames %g...%g:%g of YUV-%u:%u:%u file '%s' at position%s.",
                       first_frame,last_frame,step,
                       ich/100,(ich/10)%10,ich%10,
                       filename0,
@@ -14840,7 +14839,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                                 (unsigned int)first_frame,(unsigned int)last_frame,
                                 (unsigned int)step);
               } else if (err==4) { // Load a single frame
-                print(0,"Input frames %g of YUV-%u:%u:%u file '%s' at position%s",
+                print(0,"Input frames %g of YUV-%u:%u:%u file '%s' at position%s.",
                       first_frame,
                       ich/100,(ich/10)%10,ich%10,
                       filename0,
@@ -14848,7 +14847,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                 g_list.load_yuv(filename,(unsigned int)dx,(unsigned int)dy,ich,
                                 (unsigned int)first_frame,(unsigned int)first_frame);
               } else { // Load all frames
-                print(0,"Input all frames of YUV-%u:%u:%u file '%s' at position%s",
+                print(0,"Input all frames of YUV-%u:%u:%u file '%s' at position%s.",
                       ich/100,(ich/10)%10,ich%10,
                       filename0,
                       _gmic_selection.data());
@@ -14883,14 +14882,14 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               if (err>1) { // Load multiple frames
                 last_frame = cimg::round(last_frame);
                 step = cimg::round(step);
-                print(0,"Input frames %g...%g:%g of TIFF file '%s' at position%s",
+                print(0,"Input frames %g...%g:%g of TIFF file '%s' at position%s.",
                       first_frame,last_frame,step,
                       filename0,
                       _gmic_selection.data());
                 g_list.load_tiff(filename,(unsigned int)first_frame,(unsigned int)last_frame,
                                  (unsigned int)step,&bits_per_value);
               } else if (err==1) { // Load a single frame
-                print(0,"Input frames %g of TIFF file '%s' at position%s",
+                print(0,"Input frames %g of TIFF file '%s' at position%s.",
                       first_frame,
                       filename0,
                       _gmic_selection.data());
@@ -14901,7 +14900,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
                                   "Command 'input': TIFF file '%s', "
                                   "invalid file options '%s'.",
                                   filename0,options.data());
-              print(0,"Input all frames of TIFF file '%s' at position%s",
+              print(0,"Input all frames of TIFF file '%s' at position%s.",
                     filename0,
                     _gmic_selection.data());
               g_list.load_tiff(filename,0,~0U,1,&bits_per_value);
@@ -14919,7 +14918,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
 
           } else if (!std::strcmp(uext,"png")) {
             unsigned int bits_per_value = 0;
-            print(0,"Input file '%s' at position%s",
+            print(0,"Input file '%s' at position%s.",
                   filename0,
                   _gmic_selection.data());
 
@@ -14932,8 +14931,8 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             double resolution = 400;
             if (!*options || sscanf_lfc(options,&resolution,&end)==1) {
               const unsigned int _resolution = (unsigned int)cimg::round(std::max(20.,resolution));
-              print(0,"Input file '%s' at position%s, with resolution %u",
-                    filename0,_gmic_selection.data(),_resolution);
+              print(0,"Input file '%s' with resolution %u at position%s.",
+                    filename0,_resolution,_gmic_selection.data());
               _filename0.move_to(g_list_c);
               CImg<T>::get_load_pdf_external(filename,_resolution).move_to(g_list);
             } else
@@ -14946,7 +14945,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
 
             // G'MIC command file.
             const bool add_debug_info = (*options!='0');
-            print(0,"Input custom command file '%s'%s",
+            print(0,"Input custom command file '%s'%s.",
                   filename0,!add_debug_info?" without debug info":"");
             unsigned int count_new = 0, count_replaced = 0;
             std::FILE *const gfile = cimg::fopen(filename,"rb");
@@ -15019,7 +15018,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
 
             } else { // Not found -> Try generic image loader
 
-              print(0,"Input file '%s' at position%s",
+              print(0,"Input file '%s' at position%s.",
                     filename0,
                     _gmic_selection.data());
               if (*options)
