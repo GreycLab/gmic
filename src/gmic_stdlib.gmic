@@ -5238,6 +5238,29 @@ _input_bytes :
   e[0--3] "Input file '"{/"$*"}"' as a 1D array of bytes."
   i raw:"$*",uint8
 
+#@cli input_cached : "basename.ext",_downloading_from_gmic_server
+#@cli : Input specified filename, assumed to be stored in one of the G'MIC resource folder.
+#@cli : If file not found and 'try_downloading=1', file is downloaded from the G'MIC server and stored
+#@cli : in the '${-path_cache}' folder.
+#@cli : This command returns the full path to the corresponding file.
+#@cli : 'downloading_from_gmic_server' can be { 0:No | 1:Yes, if file not found | 2:Yes, \
+# if file not in regular cache folder }.
+#@cli : Default value: 'try_downloading_from_gmic_server=1'.
++input_cached : check "isint(${2=1},0,2)"
+  basename "$1" basename=${}
+  e[^-1] "Input cached file '"$basename"'."
+  path_cached_file "$1" file=${}
+  if "s = ['"_{/$file}"']; $2==2 && find(s,['"{/${-path_cache}}"'])<0" file= fi
+  if ['{/$file}']!=0 $file
+  elif $2 # Try downloading from the G'MIC server
+    url=https://gmic.eu/"$1"
+    l[] { file=${-path_cache}$basename i $url o $file is_change 1 onfail file= }
+    if ['{/$file}']==0
+      error[0--3] "Command '$0': Unknown filename '"{/"$1"}"'."
+    fi
+  fi
+  u $file
+
 #@cli input_csv : "filename",_delimiter,_read_data_as={ 0:Numbers | 1:Strings }
 #@cli : Insert array of strings or numbers, read from specified .csv file.
 #@cli : A 'WxH' image is inserted at the end in the list, with each vector-valued pixel 'I(x,y)' encoding \
@@ -5705,29 +5728,6 @@ _input_glob :
     a x => "$1"
   }
 
-#@cli input_cached : "basename.ext",_downloading_from_gmic_server
-#@cli : Input specified filename, assumed to be stored in one of the G'MIC resource folder.
-#@cli : If file not found and 'try_downloading=1', file is downloaded from the G'MIC server and stored
-#@cli : in the '${-path_cache}' folder.
-#@cli : This command returns the full path to the corresponding file.
-#@cli : 'downloading_from_gmic_server' can be { 0:No | 1:Yes, if file not found | 2:Yes, \
-# if file not in regular cache folder }.
-#@cli : Default value: 'try_downloading_from_gmic_server=1'.
-+input_cached : check "isint(${2=1},0,2)"
-  basename "$1" basename=${}
-  e[^-1] "Input cached file '"$basename"'."
-  path_cached_file "$1" file=${}
-  if "s = ['"_{/$file}"']; $2==2 && find(s,['"{/${-path_cache}}"'])<0" file= fi
-  if ['{/$file}']!=0 $file
-  elif $2 # Try downloading from the G'MIC server
-    url=https://gmic.eu/"$1"
-    l[] { file=${-path_cache}$basename i $url o $file is_change 1 onfail file= }
-    if ['{/$file}']==0
-      error[0--3] "Command '$0': Unknown filename '"{/"$1"}"'."
-    fi
-  fi
-  u $file
-
 #@cli in : eq. to 'input_normalized'.
 +in :
   v + _input_normalized "$*"
@@ -6173,6 +6173,195 @@ _input_text :
   i raw:"$*",uint8
   if i[0]==239" && "i[1]==187" && "i[2]==191 rows. 3,100% fi # Remove BOM
   discard. {'\r'} # Remove CR
+
+#@cli input_tga : "filename"
+#@cli : Insert image from specified .tga file, at the end of the image list.
++input_tga :
+  e[^-1] "Input TGA image file '$1'."
+  l[] {
+    ib "$1"
+    if h<18 rm. error[0--4] "input_tga: File '$1' is too small to be a valid TGA file." fi
+
+    # Parse TGA header (18 bytes, little-endian).
+    eval "
+      u16(k) = (i[k] + 256*i[k + 1]);
+      id_len = i[0];
+      cmap_type = i[1];
+      img_type = i[2];
+      cmap_first = u16(3);
+      cmap_len = u16(5);
+      cmap_bpp = i[7];
+      width = u16(12);
+      height = u16(14);
+      bpp = i[16];
+      desc = i[17];
+
+      is_rle = img_type>=9 && img_type<=11;
+      base_type = is_rle?(img_type - 8):img_type;
+
+      cmap_bytes = int((cmap_bpp + 7)/8);
+      cmap_size = cmap_type?(cmap_len*cmap_bytes):0;
+      cmap_off = 18 + id_len;
+      data_off = cmap_off + cmap_size;
+      pix_bytes = int((bpp + 7)/8);
+
+      alpha_bits = desc&15;
+      flip_x = (desc>>4)&1;
+      flip_y = !((desc>>5)&1);
+
+      # Resulting G'MIC image channel count.
+      ebpp = (base_type==1)?cmap_bpp:bpp;
+      channels = (base_type==3)?(ebpp==16?2:1):
+                 (ebpp==15)?3:
+                 (ebpp==16)?(alpha_bits?4:3):
+                 (ebpp==24)?3:
+                 (ebpp==32)?4:0;
+
+      valid = (base_type>=1 && base_type<=3) &&
+              (width>0 && height>0) &&
+              (channels>0) &&
+              (base_type!=1 || (cmap_type==1 && cmap_len>0 && (bpp==8 || bpp==16))) &&
+              (base_type!=3 || (bpp==8 || bpp==16)) &&
+              (base_type!=2 || (bpp==15 || bpp==16 || bpp==24 || bpp==32));
+
+      set('valid',valid);
+      set('img_type',img_type);
+      set('base_type',base_type);
+      set('is_rle',is_rle);
+      set('width',width);
+      set('height',height);
+      set('bpp',bpp);
+      set('pix_bytes',pix_bytes);
+      set('cmap_first',cmap_first);
+      set('cmap_len',cmap_len);
+      set('cmap_bpp',cmap_bpp);
+      set('cmap_bytes',cmap_bytes);
+      set('cmap_off',cmap_off);
+      set('data_off',data_off);
+      set('channels',channels);
+      set('flip_x',flip_x);
+      set('flip_y',flip_y)"
+
+    if !$valid
+      rm. error[0--4] "input_tga: Unsupported or invalid TGA format "\
+                      "(type="$img_type", "${width}"x"${height}", "${bpp}"bpp) in '$1'."
+    fi
+
+    # Fast native path for uncompressed 8, 24, or 32-bit TGA.
+    if !$is_rle" && "(($base_type==2" && "($bpp==24" || "$bpp==32))" || "($base_type==3" && "$bpp==8))
+      expected_end:=$data_off+$width*$height*$pix_bytes-1
+      if $expected_end>={-1,whd}
+        rm. error[0--4] "input_tga: Truncated pixel data in '$1'."
+      fi
+      rows. $data_off,$expected_end
+      r. $pix_bytes,$width,$height,1,-1
+      permute. yzcx
+      if $bpp==24 mirror. c
+      elif $bpp==32 sh. 0,2 mirror. c rm.
+      fi
+    else
+
+      # General path: RLE, 15/16-bit, Gray+Alpha, or paletted images.
+      $width,$height,1,$channels
+      eval "
+        b(k) = i[#-2,k];
+        const W = $width;
+        const H = $height;
+        const N = W*H;
+        const C = $channels;
+        const base_type = $base_type;
+        const is_rle = $is_rle;
+        const bpp = $bpp;
+        const pix_bytes = $pix_bytes;
+        const cmap_first = $cmap_first;
+        const cmap_len = $cmap_len;
+        const cmap_bpp = $cmap_bpp;
+        const cmap_bytes = $cmap_bytes;
+        const cmap_off = $cmap_off;
+        const file_len = whd#-2;
+
+        pos = $data_off;
+        pix = 0;
+        p0 = 0; p1 = 0; p2 = 0; p3 = 255;
+
+        decode_truecolor(p,dbpp) = (
+          if (dbpp==24,
+            p0 = b(p + 2); p1 = b(p + 1); p2 = b(p);
+          ,if (dbpp==32,
+            p0 = b(p + 2); p1 = b(p + 1); p2 = b(p); p3 = b(p + 3);
+          ,
+            v = b(p) + 256*b(p + 1);
+            r5 = (v>>10)&31; g5 = (v>>5)&31; b5 = v&31;
+            p0 = (r5<<3)|(r5>>2);
+            p1 = (g5<<3)|(g5>>2);
+            p2 = (b5<<3)|(b5>>2);
+            C==4?(p3 = (v&32768)?255:0);
+          ));
+        );
+
+        decode_pixel(p) = (
+          if (base_type==3,
+            p0 = b(p);
+            C==2?(p1 = b(p + 1));
+          ,if (base_type==2,
+            decode_truecolor(p,bpp);
+          ,
+            idx = (pix_bytes==1?b(p):(b(p) + 256*b(p + 1))) - cmap_first;
+            if (idx>=0 && idx<cmap_len,
+              decode_truecolor(cmap_off + idx*cmap_bytes,cmap_bpp);
+            ,
+              p0 = p1 = p2 = 0; p3 = 255;
+            );
+          ));
+        );
+
+        write_pixel(k) = (
+          px = k%W;
+          py = int(k/W);
+          i(#-1,px,py,0,0) = p0;
+          C>=2?(i(#-1,px,py,0,1) = p1);
+          C>=3?(i(#-1,px,py,0,2) = p2);
+          C>=4?(i(#-1,px,py,0,3) = p3);
+        );
+
+        while (pix<N && pos<file_len,
+          if (is_rle,
+            hdr = b(pos++);
+            cnt = min((hdr&127) + 1,N - pix);
+            if (hdr&128,
+              if (pos + pix_bytes<=file_len,
+                decode_pixel(pos);
+                pos += pix_bytes;
+                repeat (cnt, k, write_pixel(pix + k));
+              );
+              pix += cnt;
+            ,
+              repeat (cnt, k,
+                if (pos + pix_bytes<=file_len,
+                  decode_pixel(pos);
+                  pos += pix_bytes;
+                  write_pixel(pix);
+                );
+                ++pix;
+              );
+            );
+          ,
+            if (pos + pix_bytes<=file_len,
+              decode_pixel(pos);
+              pos += pix_bytes;
+              write_pixel(pix);
+            );
+            ++pix;
+          );
+        )"
+      rm..
+    fi
+
+    # Apply orientation specified in the header.
+    if $flip_x mirror. x fi
+    if $flip_y mirror. y fi
+    => "$1"
+  }
 
 # Isolate '#@cli' comments in a .gmic file.
 isolate_cli_comments :
