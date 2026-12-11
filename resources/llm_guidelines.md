@@ -18,35 +18,37 @@
 
 ## Mathematical Expressions
 13. Double-quoted math expressions (e.g., in `fill`, `eval`) may span multiple lines for readability. Follow these spacing rules:
-    - **Add spaces** around `=`, `+`, `-`, and after commas in control-flow functions (`for()`, `while()`, `do()`, `if()`, `repeat()`, `fill()`, `expr()`).
+    - **Add spaces** around `=`, `+`, `-`, and after commas in control-flow functions (`for ()`, `while ()`, `do ()`, `if ()`, `repeat()`, `fill()`, `expr()`).
     - **Omit spaces** around `*`, `/`, `==`, `>=`, `<=`, `>`, `<`, `%`, `?`, `:`, and after commas in regular function calls (`f(x,y,z)`).
+    - **Omit spaces before parentheses** when calling a function (`f(x,y)`, not `f (x,y)`), except for control-flow functions (`for ()`, `while ()`, `do ()` and `if ()`).
     - Example: `z = (x*y + 5)%8` (not `z = (x * y + 5) % 8`).
 14. Use `%` instead of `/100` (`x%`, not `x/100`), and `°` instead of `*pi/180` (`angle°`, not `angle*pi/180`).
 15. `mod()` and `clamp()` do not exist; use `%` (`x%y`) and `cut(value,min,max)` instead.
+16. Prefer `cond?expr_if:expr_else;` to `if(cond,expr_if,expr_else);` and `cond?expr_if;` to `if(cond,expr_if)` if `expr_if` and `expr_else` are short enough.
 
 ## G'MIC-Qt GUI & Filter Parameters
-16. Prefix the main filter command with `fx_`. If a custom preview command is needed, use the same name suffixed with `_preview`.
-17. Start the `#@gui` parameter definition with these exact three lines:
+17. Prefix the main filter command with `fx_`. If a custom preview command is needed, use the same name suffixed with `_preview`.
+18. Start the `#@gui` parameter definition with these exact three lines:
 ~~~
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
 # A one-line description of what the filter does. Keep it short and concise.
 #@gui : "}, sep = separator()
 ~~~
-18. End the `#@gui` parameter definition with these exact two lines, setting `YYYY/MM/DD` to today's date and keeping **exactly 6 non-breaking spaces** before `Latest Update:`:
+19. End the `#@gui` parameter definition with these exact two lines, setting `YYYY/MM/DD` to today's date and keeping **exactly 6 non-breaking spaces** before `Latest Update:`:
 ~~~
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>Author Name</i>.      Latest Update: <i>YYYY/MM/DD</i>.</small>")
 ~~~
-19. Format parameter names in APA Title Case. Append ` (%)`, ` (px)`, or ` (deg.)` to parameters representing percentages, pixels, or degrees.
-20. Omit the leading `0` in `choice()` when the first item is the default.
-21. Prefix randomizable parameter types with `~` (e.g., `Color = ~color(255,255,255)`).
-22. Include a `Random Seed` parameter only if the preview closely matches the final rendered output.
-23. Group related parameters (e.g., "Colors", "Geometry") between two `separator()` entries, with a group header note right after the first separator:
+20. Format parameter names in APA Title Case. Append ` (%)`, ` (px)`, or ` (deg.)` to parameters representing percentages, pixels, or degrees.
+21. Omit the leading `0` in `choice()` when the first item is the default.
+22. Prefix randomizable parameter types with `~` (e.g., `Color = ~color(255,255,255)`).
+23. Include a `Random Seed` parameter only if the preview closely matches the final rendered output.
+24. Group related parameters (e.g., "Colors", "Geometry") between two `separator()` entries, with a group header note right after the first separator:
 ~~~
 #@gui : note = note("<small><span color="#CC3300"><b>Colors:</b></span></small>")
 ~~~
-24. Do not specify default argument values in `fx_*` commands (e.g., avoid `${1=10}`); G'MIC-Qt always passes all parameter values.
-25. If a filter has more than 6 parameters, unpack them into named variables at the start of the command instead of referencing `$1`, `$2`, etc.:
+25. Do not specify default argument values in `fx_*` commands (e.g., avoid `${1=10}`); G'MIC-Qt always passes all parameter values.
+26. If a filter has more than 6 parameters, unpack them into named variables at the start of the command instead of referencing `$1`, `$2`, etc.:
 ~~~
 seed,randomize,nbd,dsz,imode,istr,flo,swi,det,palsel,r1,g1,b1,r2,g2,b2,pr,pg,pb=${1-19}
 ~~~
