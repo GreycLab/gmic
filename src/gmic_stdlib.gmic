@@ -32610,20 +32610,17 @@ nn_lib :
       nn_define_backward(IN#);
       OUT#_is_first_axis?(
         d#IN+=mul(d#OUT,OUT#_params,OUT#_cols);
-        d#OUT#_params = mul(transpose(d#OUT,OUT#_rows),IN#,OUT#_cols);
-        d#OUT#_biases = OUT#_M*resize(d#OUT,OUT#_rows,OUT#_M,1,1,OUT#_rows,1,1,1,2);
+        batch_d#OUT#_params+=mul(transpose(d#OUT,OUT#_rows),IN#,OUT#_cols);
+        batch_d#OUT#_biases+=OUT#_M*resize(d#OUT,OUT#_rows,OUT#_M,1,1,OUT#_rows,1,1,1,2);
       ):(
         OUT#_is_permutation?(d#OUT#_S2 = OUT#_permute(d#OUT,OUT#_width,OUT#_height,OUT#_depth,OUT#_spectrum)):
           ref(d#OUT,d#OUT#_S2);
         d#OUT#_S1 = mul(OUT#_params_t,d#OUT#_S2,OUT#_M);
         OUT#_is_permutation?(d#IN+=OUT#_inv_permute(d#OUT#_S1,IN#_width,IN#_height,IN#_depth,IN#_spectrum)):
           (d#IN+=d#OUT#_S1);
-        d#OUT#_params = mul(d#OUT#_S2,transpose(OUT#_S1,OUT#_M),OUT#_cols);
-        d#OUT#_biases = OUT#_M*resize(d#OUT#_S2,OUT#_rows,2);
+        batch_d#OUT#_params+=mul(d#OUT#_S2,transpose(OUT#_S1,OUT#_M),OUT#_cols);
+        batch_d#OUT#_biases+=OUT#_M*resize(d#OUT#_S2,OUT#_rows,2);
       );
-      OUT#_weight_decay>0?(d#OUT#_params+=OUT#_weight_decay*OUT#_params);
-      batch_d#OUT#_params+=d#OUT#_params;
-      batch_d#OUT#_biases+=d#OUT#_biases;
     );
 
     nn_affine_end_backward(OUT) = (
@@ -32631,6 +32628,7 @@ nn_lib :
       merge(batch_d#OUT#_biases,+);
       batch_d#OUT#_params/=nn_batch_size;
       batch_d#OUT#_biases/=nn_batch_size;
+      OUT#_weight_decay>0?(batch_d#OUT#_params+=OUT#_weight_decay*OUT#_params);
     );
 
     nn_affine_update(P,O,learning_mode) = (
@@ -33033,7 +33031,6 @@ nn_lib :
             OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth,OUT#_in_group);
         );
       );
-      OUT#_weight_decay>0?(d#OUT#_params+=OUT#_weight_decay*OUT#_params);
       batch_d#OUT#_params+=d#OUT#_params;
     );
 
@@ -33042,6 +33039,7 @@ nn_lib :
       merge(batch_d#OUT#_biases,+);
       batch_d#OUT#_params/=nn_batch_size;
       batch_d#OUT#_biases/=nn_batch_size;
+      OUT#_weight_decay>0?(batch_d#OUT#_params+=OUT#_weight_decay*OUT#_params);
     );
 
     nn_conv_update(P,O,learning_mode) = (
@@ -33243,7 +33241,6 @@ nn_lib :
             OUT#_kernel_size,OUT#_kernel_size,1,OUT#_in_group);
         );
       );
-      OUT#_weight_decay>0?(d#OUT#_params+=OUT#_weight_decay*OUT#_params);
       batch_d#OUT#_params+=d#OUT#_params;
     );
 
@@ -33252,6 +33249,7 @@ nn_lib :
       merge(batch_d#OUT#_biases,+);
       batch_d#OUT#_params/=nn_batch_size;
       batch_d#OUT#_biases/=nn_batch_size;
+      OUT#_weight_decay>0?(batch_d#OUT#_params+=OUT#_weight_decay*OUT#_params);
     );
 
     nn_conv2d_update(P,O,learning_mode) = (
@@ -33454,7 +33452,6 @@ nn_lib :
             OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size,OUT#_in_group);
         );
       );
-      OUT#_weight_decay>0?(d#OUT#_params+=OUT#_weight_decay*OUT#_params);
       batch_d#OUT#_params+=d#OUT#_params;
     );
 
@@ -33463,6 +33460,7 @@ nn_lib :
       merge(batch_d#OUT#_biases,+);
       batch_d#OUT#_params/=nn_batch_size;
       batch_d#OUT#_biases/=nn_batch_size;
+      OUT#_weight_decay>0?(batch_d#OUT#_params+=OUT#_weight_decay*OUT#_params);
     );
 
     nn_conv3d_update(P,O,learning_mode) = (
@@ -33653,9 +33651,8 @@ nn_lib :
       nn_define_backward(IN#);
       OUT#_groups==1?(
         d#IN+=mul(OUT#_params_t,d#OUT);
-        d#OUT#_params = mul(d#OUT,IN#,size(IN#));
+        batch_d#OUT#_params+=mul(d#OUT,IN#,size(IN#));
       ):(
-        d#OUT#_params = vector(#size(OUT#_params));
         repeat(OUT#_groups,_nn_k,
           _nn_ii = _nn_k*OUT#_ing;
           _nn_oo = _nn_k*OUT#_outg;
@@ -33666,15 +33663,12 @@ nn_lib :
                OUT#_ing,1,1,-1);
 
           # Gradient w.r.t. the weights of the group (outer product).
-          copy(d#OUT#_params[_nn_oo*OUT#_ing],
+          copy(batch_d#OUT#_params[_nn_oo*OUT#_ing],
                mul(d#OUT[_nn_oo,OUT#_outg],IN#[_nn_ii,OUT#_ing],OUT#_ing),
-               OUT#_outg*OUT#_ing);
+               OUT#_outg*OUT#_ing,1,1,-1);
         );
       );
-      d#OUT#_biases = d#OUT;
-      OUT#_weight_decay>0?(d#OUT#_params+=OUT#_weight_decay*OUT#_params);
-      batch_d#OUT#_params+=d#OUT#_params;
-      batch_d#OUT#_biases+=d#OUT#_biases;
+      batch_d#OUT#_biases+=d#OUT;
     );
 
     nn_fc_end_backward(OUT) = (
@@ -33682,6 +33676,7 @@ nn_lib :
       merge(batch_d#OUT#_biases,+);
       batch_d#OUT#_params/=nn_batch_size;
       batch_d#OUT#_biases/=nn_batch_size;
+      OUT#_weight_decay>0?(batch_d#OUT#_params+=OUT#_weight_decay*OUT#_params);
     );
 
     nn_fc_update(P,O,learning_mode) = (
@@ -34700,14 +34695,13 @@ nn_lib :
     );
 
     nn_parameters_backward(OUT) = (
-      ref(d#OUT,d#OUT#_params);
-      OUT#_weight_decay>0?(d#OUT#_params+=OUT#_weight_decay*OUT#_params);
-      batch_d#OUT#_params+=d#OUT#_params;
+      batch_d#OUT#_params+=d#OUT;
     );
 
     nn_parameters_end_backward(OUT) = (
       merge(batch_d#OUT#_params,+);
       batch_d#OUT#_params/=nn_batch_size;
+      OUT#_weight_decay>0?(batch_d#OUT#_params+=OUT#_weight_decay*OUT#_params);
     );
 
     nn_parameters_update(P,O,learning_mode) = (
