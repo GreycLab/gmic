@@ -5238,6 +5238,29 @@ _input_bytes :
   e[0--3] "Input file '"{/"$*"}"' as a 1D array of bytes."
   i raw:"$*",uint8
 
+#@cli input_cached : "basename.ext",_downloading_from_gmic_server
+#@cli : Input specified filename, assumed to be stored in one of the G'MIC resource folder.
+#@cli : If file not found and 'try_downloading=1', file is downloaded from the G'MIC server and stored
+#@cli : in the '${-path_cache}' folder.
+#@cli : This command returns the full path to the corresponding file.
+#@cli : 'downloading_from_gmic_server' can be { 0:No | 1:Yes, if file not found | 2:Yes, \
+# if file not in regular cache folder }.
+#@cli : Default value: 'try_downloading_from_gmic_server=1'.
++input_cached : check "isint(${2=1},0,2)"
+  basename "$1" basename=${}
+  e[^-1] "Input cached file '"$basename"'."
+  path_cached_file "$1" file=${}
+  if "s = ['"_{/$file}"']; $2==2 && find(s,['"{/${-path_cache}}"'])<0" file= fi
+  if ['{/$file}']!=0 $file
+  elif $2 # Try downloading from the G'MIC server
+    url=https://gmic.eu/"$1"
+    l[] { file=${-path_cache}$basename i $url o $file is_change 1 onfail file= }
+    if ['{/$file}']==0
+      error[0--3] "Command '$0': Unknown filename '"{/"$1"}"'."
+    fi
+  fi
+  u $file
+
 #@cli input_csv : "filename",_delimiter,_read_data_as={ 0:Numbers | 1:Strings }
 #@cli : Insert array of strings or numbers, read from specified .csv file.
 #@cli : A 'WxH' image is inserted at the end in the list, with each vector-valued pixel 'I(x,y)' encoding \
@@ -5289,7 +5312,7 @@ _input_bytes :
 #@cli : Insert CLUT data from a .cube filename (Adobe CLUT file format).
 #@cli : Default value: 'convert_1d_cluts_to_3d=0'.
 +input_cube : skip ${2=0}
-  e[^-1] "Input CLUT from file '"{/"$1"}"'"
+  e[^-1] "Input CLUT from file '"{/"$1"}"'."
   l[] {
     it[] "$1" f "i<_' ' && i!=10?_' ':i" s -,10
     i[0] 0
@@ -5372,6 +5395,305 @@ _input_bytes :
     rows 3,100% r 2,$w,$h,1,-1 permute yzcx
   }
 
+#@cli input_gif : "filename"
+#@cli : Load static or animated images from a .gif file.
++input_gif :
+  e[^-1] "Input file '"{/"$1"}"'."
+  pos=$!
+  l[] {
+    0 => "$1" folder={f} basename={b} ext={x} if narg($ext) ext..=. fi rm.
+    ib "$1" nbytes:=h
+    if $nbytes<13 error[0--4] "Command '$0': File '$1' is not a valid .gif image." fi
+
+    # Parse GIF header, Global Color Table and all frame/extension blocks.
+    1,1,1,15 => meta
+    eval "
+      # Check 'GIF87a' or 'GIF89a' signature.
+      head = crop(#0,0,0,1,6);
+      if (isin(head,'GIF87a','GIF89a'),
+        set('ok_sig',1);
+
+        W = i[#0,6] | (i[#0,7]<<8);
+        H = i[#0,8] | (i[#0,9]<<8);
+        packed = i[#0,10];
+        gct_flag = (packed>>7)&1;
+        gct_size = gct_flag?(1<<((packed&7)+1)):0;
+        pos = 13 + 3*gct_size;
+
+        set('W',W); set('H',H); set('gct_size',gct_size);
+
+        has_trans = trans_idx = disposal = delay = 0;
+
+        while (pos<$nbytes,
+          blk = i[#0,pos++];
+          if (blk==0x3B, break()); # Trailer ';'
+          if (blk==0x00, continue()); # Stray padding byte
+
+          if (blk==0x21, # Extension block
+            if (pos>=$nbytes, break());
+            ext_lbl = i[#0,pos++];
+            if (ext_lbl==0xF9, # Graphic Control Extension
+              if (pos+5<$nbytes,
+                blk_sz = i[#0,pos];
+                if (blk_sz>=4,
+                  gp = i[#0,pos+1];
+                  has_trans = gp&1;
+                  disposal = (gp>>2)&7;
+                  delay = i[#0,pos+2] | (i[#0,pos+3]<<8);
+                  trans_idx = i[#0,pos+4];
+                );
+              );
+            );
+            # Skip extension sub-blocks.
+            while (pos<$nbytes,
+              slen = i[#0,pos++];
+              if (slen==0, break());
+              pos+=slen;
+            );
+          ,
+          if (blk==0x2C, # Image Descriptor
+            if (pos+9>=$nbytes, break());
+            left = i[#0,pos] | (i[#0,pos+1]<<8);
+            top = i[#0,pos+2] | (i[#0,pos+3]<<8);
+            fw = i[#0,pos+4] | (i[#0,pos+5]<<8);
+            fh = i[#0,pos+6] | (i[#0,pos+7]<<8);
+            ip = i[#0,pos+8];
+            pos+=9;
+
+            lct_flag = (ip>>7)&1;
+            interlaced = (ip>>6)&1;
+            lct_size = lct_flag?(1<<((ip&7)+1)):0;
+            lct_off = lct_flag?pos:0;
+            pos+=3*lct_size;
+
+            if (pos>=$nbytes, break());
+            min_cs = i[#0,pos++];
+            data_off = pos;
+
+            # Skip LZW Image Data sub-blocks.
+            while (pos<$nbytes,
+              slen = i[#0,pos++];
+              if (slen==0, break());
+              pos+=slen;
+            );
+
+            if (fw>0 && fh>0 && min_cs>=2 && min_cs<=11,
+              da_push(#1,[
+                left,top,fw,fh,interlaced,
+                has_trans,trans_idx,disposal,delay,
+                lct_off&65535,lct_off>>16,lct_size,
+                min_cs,data_off&65535,data_off>>16
+              ]);
+            );
+            has_trans = trans_idx = disposal = delay = 0;
+          ,
+            break();
+          ));
+        );
+      ,
+        set('ok_sig',0);
+      );
+    "
+    if !$ok_sig error[0--4] "Command '$0': File '$1' is not a valid .gif image." fi
+    da_freeze[1]
+    N={1,h}
+    if !$N error[0--4] "Command '$0': No image frames found in .gif file '$1'." fi
+
+    if !$W" || "!$H
+      repeat $N {
+        W:=max($W,{1,i(0,$>,0,0)+i(0,$>,0,2)})
+        H:=max($H,{1,i(0,$>,0,1)+i(0,$>,0,3)})
+      }
+    fi
+
+    # Pre-allocate RGBA sub-frame buffers and decode LZW streams in parallel.
+    out0=2
+    repeat $N { {1,i(0,$>,0,2)},{1,i(0,$>,0,3)},1,4 }
+
+    1,$N,1,1,":
+      out_idx = $out0 + y;
+      whd_out = whd#out_idx;
+      fw = i(#1,0,y,0,2);
+      fh = i(#1,0,y,0,3);
+      interlaced = i(#1,0,y,0,4);
+      has_trans = i(#1,0,y,0,5);
+      trans_idx = i(#1,0,y,0,6);
+      lct_off = i(#1,0,y,0,9) + (i(#1,0,y,0,10)<<16);
+      lct_size = i(#1,0,y,0,11);
+      min_cs = i(#1,0,y,0,12);
+      pos = i(#1,0,y,0,13) + (i(#1,0,y,0,14)<<16);
+
+      # Cache active color table (LCT or GCT) in thread-local vectors.
+      pal_r = vector256(0);
+      pal_g = vector256(0);
+      pal_b = vector256(0);
+      pal_off = lct_size>0?lct_off:13;
+      pal_cnt = min(256,lct_size>0?lct_size:$gct_size);
+      for (k = 0, k<pal_cnt, ++k,
+        po = pal_off + 3*k;
+        if (po+2<$nbytes,
+          pal_r[k] = i[#0,po];
+          pal_g[k] = i[#0,po+1];
+          pal_b[k] = i[#0,po+2];
+        );
+      );
+
+      sub_rem = bitbuf = bitcnt = eof_data = 0;
+
+      read_bits(nb) = (
+        while (bitcnt<nb && !eof_data,
+          if (sub_rem==0,
+            if (pos>=$nbytes, eof_data = 1; break());
+            sub_rem = i[#0,pos++];
+            if (sub_rem==0, eof_data = 1; break());
+          );
+          if (pos>=$nbytes, eof_data = 1; break());
+          bitbuf |= (i[#0,pos++] << bitcnt);
+          bitcnt+=8;
+          --sub_rem;
+        );
+        if (bitcnt<nb,
+          -1;
+        ,
+          rc = bitbuf & ((1 << nb) - 1);
+          bitbuf >>= nb;
+          bitcnt -= nb;
+          rc;
+        );
+      );
+
+      prefix = vector4096(-1);
+      suffix = vector4096(0);
+      stack  = vector4096(0);
+
+      clear_code = 1 << min_cs;
+      eoi_code   = clear_code + 1;
+      code_size  = min_cs + 1;
+      next_code  = clear_code + 2;
+      max_code   = 1 << code_size;
+      old_code   = -1;
+      first_char = 0;
+
+      for (k = 0, k<min(4096,clear_code), ++k, suffix[k] = k);
+
+      px = py = pass = written = 0;
+      pass_start = [0,4,2,1];
+      pass_step  = [8,8,4,2];
+      npix = fw*fh;
+      zero = [0,0,0,0];
+
+      emit_pixel(_idx) = (
+        if (written<npix,
+          pidx = _idx;
+          if (has_trans && pidx==trans_idx,
+            copy(i(#out_idx,px,py,0,0),zero,4,whd_out,1);
+          ,
+            pidx = cut(pidx,0,255);
+            pix = [pal_r[pidx],pal_g[pidx],pal_b[pidx],255];
+            copy(i(#out_idx,px,py,0,0),pix,4,whd_out,1);
+          );
+          ++written;
+          ++px;
+          if (px>=fw,
+            px = 0;
+            if (interlaced,
+              py+=pass_step[pass];
+              while (py>=fh && pass<3,
+                ++pass;
+                py = pass_start[pass];
+              );
+            ,
+              ++py;
+            );
+          );
+        );
+      );
+
+      while (written<npix,
+        code = read_bits(code_size);
+        if (code<0 || code==eoi_code, break());
+        if (code==clear_code,
+          code_size = min_cs + 1;
+          next_code = clear_code + 2;
+          max_code  = 1 << code_size;
+          old_code  = -1;
+          continue();
+        );
+        if (old_code==-1,
+          if (code<clear_code,
+            emit_pixel(code);
+            old_code = code;
+            first_char = code;
+          );
+          continue();
+        );
+
+        in_code = code;
+        sp = 0;
+        if (code>=next_code,
+          if (code>next_code, break());
+          stack[sp++] = first_char;
+          code = old_code;
+        );
+        while (code>=clear_code && sp<4096,
+          stack[sp++] = suffix[code];
+          code = prefix[code];
+        );
+        if (code<0 || code>=clear_code, break());
+        first_char = suffix[code];
+        stack[sp++] = first_char;
+
+        while (sp>0, --sp; emit_pixel(stack[sp]));
+
+        if (next_code<4096,
+          prefix[next_code] = old_code;
+          suffix[next_code] = first_char;
+          ++next_code;
+          if (next_code==max_code && code_size<12,
+            ++code_size;
+            max_code <<= 1;
+          );
+        );
+        old_code = in_code;
+      )"
+
+    # Composite frames onto persistent canvas according to disposal & transparency.
+    rm[0,-1]
+    $W,$H,1,4 => canvas
+    canvas_idx:=$N+1
+
+    repeat $N {
+      f:=$>
+      s_idx:=$f+1
+      left,top,fx,fh,ht,disp={0,v=I[$f];[v[0,4],v[5],v[7]]}
+      if $disp==3" && "$f<$N-1 [$canvas_idx] => prev_canvas fi
+
+      if $ht
+        +channels[$s_idx] 3
+        j[$canvas_idx] [$s_idx],$left,$top,0,0,1,[-1],255
+        rm.
+      else
+        j[$canvas_idx] [$s_idx],$left,$top
+      fi
+
+      [$canvas_idx] mv. $s_idx rm[{$s_idx+1}]
+
+      if $f<$N-1
+        if $disp==2 $fw,$fh,1,4 j[$canvas_idx] .,$left,$top rm.
+        elif $disp==3 mv[prev_canvas] $canvas_idx rm[{$canvas_idx+1}]
+        fi
+      fi
+    }
+
+    rm[0,$canvas_idx]
+
+    # Drop alpha channel if all frames are completely opaque.
+    real_alpha=0
+    foreach { +channels 3 if im<255 real_alpha=1 fi rm. if $real_alpha break fi }
+    if !$real_alpha channels 0,2 fi
+    foreach { if $> => ${folder}${basename}_c$>${ext} else => "$1" fi }
+  }
+
 #@cli ig : eq. to 'input_glob'.
 +ig :
   v + _input_glob "$*"
@@ -5405,29 +5727,6 @@ _input_glob :
     } }
     a x => "$1"
   }
-
-#@cli input_cached : "basename.ext",_downloading_from_gmic_server
-#@cli : Input specified filename, assumed to be stored in one of the G'MIC resource folder.
-#@cli : If file not found and 'try_downloading=1', file is downloaded from the G'MIC server and stored
-#@cli : in the '${-path_cache}' folder.
-#@cli : This command returns the full path to the corresponding file.
-#@cli : 'downloading_from_gmic_server' can be { 0:No | 1:Yes, if file not found | 2:Yes, \
-# if file not in regular cache folder }.
-#@cli : Default value: 'try_downloading_from_gmic_server=1'.
-+input_cached : check "isint(${2=1},0,2)"
-  basename "$1" basename=${}
-  e[^-1] "Input cached file '"$basename"'."
-  path_cached_file "$1" file=${}
-  if "s = ['"_{/$file}"']; $2==2 && find(s,['"{/${-path_cache}}"'])<0" file= fi
-  if ['{/$file}']!=0 $file
-  elif $2 # Try downloading from the G'MIC server
-    url=https://gmic.eu/"$1"
-    l[] { file=${-path_cache}$basename i $url o $file is_change 1 onfail file= }
-    if ['{/$file}']==0
-      error[0--3] "Command '$0': Unknown filename '"{/"$1"}"'."
-    fi
-  fi
-  u $file
 
 #@cli in : eq. to 'input_normalized'.
 +in :
@@ -5464,7 +5763,7 @@ _input_normalized :
 #@cli input_obj : filename
 #@cli : Input specified 3D mesh from a .obj Wavefront file.
 +input_obj :
-  e[^-1] "Input 3D mesh from file '"{/"$*"}"'"
+  e[^-1] "Input 3D mesh from file '"{/"$*"}"'."
   l[] {
     it "$1" f "i<=_' ' && i!=_'\n'?_' ':i" # Normalize blank characters
     0 => "$1" folder={f} rm. # Retrieve file folder
@@ -5740,7 +6039,7 @@ __input_obj_parse_mtl : skip "${1=}"
 #@cli : If 'merge_vertices' is set to 1, identical vertices are merged (shared by adjacent triangles).
 #@cli : Default value: 'merge_vertices=1'.
 +input_stl : skip ${2=1}
-  e[^-1] "Input 3D mesh from file '"{/"$*"}"'"
+  e[^-1] "Input 3D mesh from file '"{/"$*"}"'."
   if !isfile('"$1"') error[0--3] "Command '$0': File '$1' not found." fi
   size:=fsize('$1')
   if $size<6 error[0--3] "Command '$0': File '$1' is too short to be a .stl file." fi
@@ -5874,6 +6173,195 @@ _input_text :
   i raw:"$*",uint8
   if i[0]==239" && "i[1]==187" && "i[2]==191 rows. 3,100% fi # Remove BOM
   discard. {'\r'} # Remove CR
+
+#@cli input_tga : "filename"
+#@cli : Insert image from specified .tga file, at the end of the image list.
++input_tga :
+  e[^-1] "Input .tga file '$1'."
+  l[] {
+    ib "$1"
+    if h<18 rm. error[0--4] "Command '$0': File '$1' is too small to be a valid .tga file." fi
+
+    # Parse TGA header (18 bytes, little-endian).
+    eval "
+      u16(k) = (i[k] + 256*i[k + 1]);
+      id_len = i[0];
+      cmap_type = i[1];
+      img_type = i[2];
+      cmap_first = u16(3);
+      cmap_len = u16(5);
+      cmap_bpp = i[7];
+      width = u16(12);
+      height = u16(14);
+      bpp = i[16];
+      desc = i[17];
+
+      is_rle = img_type>=9 && img_type<=11;
+      base_type = is_rle?(img_type - 8):img_type;
+
+      cmap_bytes = int((cmap_bpp + 7)/8);
+      cmap_size = cmap_type?(cmap_len*cmap_bytes):0;
+      cmap_off = 18 + id_len;
+      data_off = cmap_off + cmap_size;
+      pix_bytes = int((bpp + 7)/8);
+
+      alpha_bits = desc&15;
+      flip_x = (desc>>4)&1;
+      flip_y = !((desc>>5)&1);
+
+      # Resulting G'MIC image channel count.
+      ebpp = (base_type==1)?cmap_bpp:bpp;
+      channels = (base_type==3)?(ebpp==16?2:1):
+                 (ebpp==15)?3:
+                 (ebpp==16)?(alpha_bits?4:3):
+                 (ebpp==24)?3:
+                 (ebpp==32)?4:0;
+
+      valid = (base_type>=1 && base_type<=3) &&
+              (width>0 && height>0) &&
+              (channels>0) &&
+              (base_type!=1 || (cmap_type==1 && cmap_len>0 && (bpp==8 || bpp==16))) &&
+              (base_type!=3 || (bpp==8 || bpp==16)) &&
+              (base_type!=2 || (bpp==15 || bpp==16 || bpp==24 || bpp==32));
+
+      set('valid',valid);
+      set('img_type',img_type);
+      set('base_type',base_type);
+      set('is_rle',is_rle);
+      set('width',width);
+      set('height',height);
+      set('bpp',bpp);
+      set('pix_bytes',pix_bytes);
+      set('cmap_first',cmap_first);
+      set('cmap_len',cmap_len);
+      set('cmap_bpp',cmap_bpp);
+      set('cmap_bytes',cmap_bytes);
+      set('cmap_off',cmap_off);
+      set('data_off',data_off);
+      set('channels',channels);
+      set('flip_x',flip_x);
+      set('flip_y',flip_y)"
+
+    if !$valid
+      rm. error[0--4] "Command '$0': Unsupported or invalid .tga format "\
+                      "(type="$img_type", "${width}"x"${height}", "${bpp}"bpp) in '$1'."
+    fi
+
+    # Fast native path for uncompressed 8, 24, or 32-bit TGA.
+    if !$is_rle" && "(($base_type==2" && "($bpp==24" || "$bpp==32))" || "($base_type==3" && "$bpp==8))
+      expected_end:=$data_off+$width*$height*$pix_bytes-1
+      if $expected_end>={-1,whd}
+        rm. error[0--4] "Command '$0': Truncated pixel data in '$1'."
+      fi
+      rows. $data_off,$expected_end
+      r. $pix_bytes,$width,$height,1,-1
+      permute. yzcx
+      if $bpp==24 mirror. c
+      elif $bpp==32 sh. 0,2 mirror. c rm.
+      fi
+    else
+
+      # General path: RLE, 15/16-bit, Gray+Alpha, or paletted images.
+      $width,$height,1,$channels
+      eval "
+        b(k) = i[#-2,k];
+        const W = $width;
+        const H = $height;
+        const N = W*H;
+        const C = $channels;
+        const base_type = $base_type;
+        const is_rle = $is_rle;
+        const bpp = $bpp;
+        const pix_bytes = $pix_bytes;
+        const cmap_first = $cmap_first;
+        const cmap_len = $cmap_len;
+        const cmap_bpp = $cmap_bpp;
+        const cmap_bytes = $cmap_bytes;
+        const cmap_off = $cmap_off;
+        const file_len = whd#-2;
+
+        pos = $data_off;
+        pix = 0;
+        p0 = 0; p1 = 0; p2 = 0; p3 = 255;
+
+        decode_truecolor(p,dbpp) = (
+          if (dbpp==24,
+            p0 = b(p + 2); p1 = b(p + 1); p2 = b(p);
+          ,if (dbpp==32,
+            p0 = b(p + 2); p1 = b(p + 1); p2 = b(p); p3 = b(p + 3);
+          ,
+            v = b(p) + 256*b(p + 1);
+            r5 = (v>>10)&31; g5 = (v>>5)&31; b5 = v&31;
+            p0 = (r5<<3)|(r5>>2);
+            p1 = (g5<<3)|(g5>>2);
+            p2 = (b5<<3)|(b5>>2);
+            C==4?(p3 = (v&32768)?255:0);
+          ));
+        );
+
+        decode_pixel(p) = (
+          if (base_type==3,
+            p0 = b(p);
+            C==2?(p1 = b(p + 1));
+          ,if (base_type==2,
+            decode_truecolor(p,bpp);
+          ,
+            idx = (pix_bytes==1?b(p):(b(p) + 256*b(p + 1))) - cmap_first;
+            if (idx>=0 && idx<cmap_len,
+              decode_truecolor(cmap_off + idx*cmap_bytes,cmap_bpp);
+            ,
+              p0 = p1 = p2 = 0; p3 = 255;
+            );
+          ));
+        );
+
+        write_pixel(k) = (
+          px = k%W;
+          py = int(k/W);
+          i(#-1,px,py,0,0) = p0;
+          C>=2?(i(#-1,px,py,0,1) = p1);
+          C>=3?(i(#-1,px,py,0,2) = p2);
+          C>=4?(i(#-1,px,py,0,3) = p3);
+        );
+
+        while (pix<N && pos<file_len,
+          if (is_rle,
+            hdr = b(pos++);
+            cnt = min((hdr&127) + 1,N - pix);
+            if (hdr&128,
+              if (pos + pix_bytes<=file_len,
+                decode_pixel(pos);
+                pos += pix_bytes;
+                repeat (cnt, k, write_pixel(pix + k));
+              );
+              pix += cnt;
+            ,
+              repeat (cnt, k,
+                if (pos + pix_bytes<=file_len,
+                  decode_pixel(pos);
+                  pos += pix_bytes;
+                  write_pixel(pix);
+                );
+                ++pix;
+              );
+            );
+          ,
+            if (pos + pix_bytes<=file_len,
+              decode_pixel(pos);
+              pos += pix_bytes;
+              write_pixel(pix);
+            );
+            ++pix;
+          );
+        )"
+      rm..
+    fi
+
+    # Apply orientation specified in the header.
+    if $flip_x mirror. x fi
+    if $flip_y mirror. y fi
+    => "$1"
+  }
 
 # Isolate '#@cli' comments in a .gmic file.
 isolate_cli_comments :
@@ -6011,13 +6499,13 @@ output_gif : check "isnum(${2=0}) && $2>=0 && "\ # fps
   if !$! return fi
   filename="$1" fps,nb_loops,dithering,is_frame_diff,max_colors,diff_tolerance:=min(50,$2),${3-7}
   if !$fps
-    if $!==1" && "d==1 e[0--4] "Output image$? as GIF file '$1'."
-    else e[0--4] "Output image$? as numbered GIF files '$1'."
+    if $!==1" && "d==1 e[0--4] "Output image$? as .gif file '$1'."
+    else e[0--4] "Output image$? as numbered .gif files '$1'."
     fi
   else
     s0,s1="infinite loop",$nb_loops" loops"
     t0,t1="disabled","enabled (tolerance: "$diff_tolerance")"
-    e[0--3] "Output image$? as animated GIF files '$1', with "$fps" fps, "${s{!!$nb_loops}}", "\
+    e[0--3] "Output image$? as animated .gif files '$1', with "$fps" fps, "${s{!!$nb_loops}}", "\
             "dithering "$dithering", frame differences "${t$is_frame_diff}" and "$max_colors" maximum colors."
   fi
 
@@ -6033,7 +6521,7 @@ output_gif : check "isnum(${2=0}) && $2>=0 && "\ # fps
       # Normalize frame dimensions (W,H) and channels (RGB or RGBA).
       has_alpha,W,H=0
       foreach { if isin(s,2,4) has_alpha=1 fi W,H:=vmax([$W,$H],[w,h]) }
-      if max($W,$H)>65535 error[0--4] "GIF dimensions cannot exceed 65535x65535." fi
+      if max($W,$H)>65535 error[0--4] "Command '$0': .gif dimensions cannot exceed 65535x65535." fi
       if $has_alpha to_rgba else to_rgb fi
       foreach { if [w,h]!=[$W,$H] r $W,$H,1,100%,0,0,0.5,0.5 fi }
       c 0,255 round
@@ -6395,6 +6883,23 @@ output_gmz : skip ${2=auto}
   o cimgz:$1,$2
   rm.
 
+#@cli on : eq. to 'outputn'.
+on :
+  _gmic_s="$?" v + _outputn $*
+
+#@cli outputn : filename,_index
+#@cli : Output selected images as automatically numbered filenames in repeat...done loops.
+#@cli : (eq. to 'on').
+outputn :
+  _gmic_s="$?" v + _$0 $*
+
+_outputn : skip "${2=}"
+  if $#==1 filename=${filename\ "$1",$>}
+  else filename=${filename\ "$1",$2}
+  fi
+  e[0--3] "Output image"$_gmic_s" as file '"{/$filename}"'."
+  o $filename
+
 #@cli output_obj : filename,_save_materials={ 0:No | 1:Yes }
 #@cli : Output selected 3D meshes as Wavefront .obj files.
 #@cli : Set 'save_materials' to '1' to produce a corresponding material file (`.mtl`) and possibly texture files.
@@ -6607,6 +7112,26 @@ output_obj : check "isbool(${2=1})" check3d
   }
   is_change 0
 
+#@cli op : eq. to 'outputp'.
+op :
+  _gmic_s="$?" v + _outputp $*
+
+#@cli outputp : prefix
+#@cli : Output selected images as prefixed versions of their original filenames.
+#@cli : (eq. to 'op').
+#@cli : Default value: 'prefix=_'.
+outputp :
+  _gmic_s="$?" v + _$0 $*
+
+_outputp : skip ${1="_"}
+  if $!>1 e[0--4] "Output image"$_gmic_s" to their initial locations, prefixed by '$1'."
+  else e[0--4] "Output image"$_gmic_s" to its initial location, prefixed by '$1'."
+  fi
+  foreach {
+    if ['{x}']!=0 ext=.{x} else ext= fi
+    o {f}$1{b}$ext
+  }
+
 #@cli output_stl : filename.stl
 #@cli : Save selected 3D objects as binary .stl files.
 #@cli : Only triangles and quadrangles (split into 2 triangles) are saved.
@@ -6690,41 +7215,86 @@ _output_text :
   e[0--3] "Output image"$_gmic_s" as text-data file '"{/"$1"}"'."
   o raw:"$1",uint8
 
-#@cli on : eq. to 'outputn'.
-on :
-  _gmic_s="$?" v + _outputn $*
-
-#@cli outputn : filename,_index
-#@cli : Output selected images as automatically numbered filenames in repeat...done loops.
-#@cli : (eq. to 'on').
-outputn :
-  _gmic_s="$?" v + _$0 $*
-
-_outputn : skip "${2=}"
-  if $#==1 filename=${filename\ "$1",$>}
-  else filename=${filename\ "$1",$2}
-  fi
-  e[0--3] "Output image"$_gmic_s" as file '"{/$filename}"'."
-  o $filename
-
-#@cli op : eq. to 'outputp'.
-op :
-  _gmic_s="$?" v + _outputp $*
-
-#@cli outputp : prefix
-#@cli : Output selected images as prefixed versions of their original filenames.
-#@cli : (eq. to 'op').
-#@cli : Default value: 'prefix=_'.
-outputp :
-  _gmic_s="$?" v + _$0 $*
-
-_outputp : skip ${1="_"}
-  if $!>1 e[0--4] "Output image"$_gmic_s" to their initial locations, prefixed by '$1'."
-  else e[0--4] "Output image"$_gmic_s" to its initial location, prefixed by '$1'."
-  fi
+#@cli output_tga : "filename",_is_compressed={ 0:No | 1:Yes }
+#@cli : Output selected images as one or several numbered .tga file(s).
+output_tga : check "isbool(${2=1})"
+  e[^-1] "Output image$? as .tga file '$1'."
+  is_rle,is_seq:=$2!=0,$!>1
   foreach {
-    if ['{x}']!=0 ext=.{x} else ext= fi
-    o {f}$1{b}$ext
+    if d>1 || s<1 || s>4 || w>65535 || h>65535
+      error[0--4] "Command '$0': Unsupported image dimensions ("{w}"x"{h}"x"{d}"x"{s}") for file '$1'."
+    fi
+    if $is_seq fn=${"filename \"$1\",$>"} else fn="$1" fi
+
+    # Build 18-byte little-endian TGA header (bottom-to-top origin).
+    1,18,1,1,"
+      y==2?(s#0<=2?3:2) + ($is_rle?8:0):
+      y==12?w#0&255:
+      y==13?(w#0>>8)&255:
+      y==14?h#0&255:
+      y==15?(h#0>>8)&255:
+      y==16?s#0*8:
+      y==17?(s#0==2 || s#0==4?8:0):0"
+
+    # Prepare interleaved 8-bit BGR(A) pixel buffer from a copy of [0].
+    [0]
+    round. c. 0,255 mirror. y
+    if s==3 mirror. c
+    elif s==4 sh. 0,2 mirror. c rm.
+    fi
+    permute. cxyz
+    r. 1,{whds},1,1,-1
+
+    # Encode pixel data (raw or scanline RLE).
+    if !$is_rle
+      a[-2,-1] y
+    else
+      1,{0,whds+h*ceil(w/128)},1,1
+      rle_len,rle_end:="
+        const W = w#0;
+        const H = h#0;
+        const S = s#0;
+        same_pix(a,b) = (
+          pa = a*S; pb = b*S;
+          i[#-2,pa]==i[#-2,pb] &&
+          (S<2 || i[#-2,pa + 1]==i[#-2,pb + 1]) &&
+          (S<3 || i[#-2,pa + 2]==i[#-2,pb + 2]) &&
+          (S<4 || i[#-2,pa + 3]==i[#-2,pb + 3])
+        );
+        emit_pix(p,out_pos) = (
+          off = p*S;
+          repeat(S, c, i[#-1,out_pos + c] = i[#-2,off + c]);
+          out_pos + S;
+        );
+
+        out = 0;
+        for (y = 0, y<H, ++y,
+          x = 0;
+          while (x<W,
+            pix = y*W + x;
+            run = 1;
+            while (x + run<W && run<128 && same_pix(pix,pix + run), ++run);
+            if (run>=2,
+              i[#-1,out++] = 127 + run;
+              out = emit_pix(pix,out);
+              x += run;
+            ,
+              raw = 1;
+              stop = 0;
+              while (x + raw<W && raw<128 && !stop,
+                (x + raw + 1<W && same_pix(pix + raw,pix + raw + 1))?(stop = 1):(++raw);
+              );
+              i[#-1,out++] = raw - 1;
+              repeat(raw, k, out = emit_pix(pix + k,out));
+              x += raw;
+            );
+          );
+        ); [ out,out - 1 ]"
+      rows. 0,$rle_end
+      rm.. a[-2,-1] y
+    fi
+    o. raw:$fn,uint8
+    rm.
   }
 
 #@cli ow : eq. to 'outputw'.
@@ -16494,13 +17064,6 @@ direction2rgb :
     a c hsv2rgb => $nm
   }
 
-#@cli ditheredbw
-#@cli : Create dithered B&W version of selected images.
-#@cli : $ image.jpg +equalize ditheredbw[-1]
-ditheredbw :
-  e[^-1] "Create dithered B&W version of image$?."
-  foreach { split_opacity luminance[0] n[0] 0,255 (0,255) index[0] .,1,1 rm. a c }
-
 #@cli fc : eq. to 'fill_color'.
 fc :
   _gmic_s="$?" v + _fill_color $*
@@ -21635,7 +22198,7 @@ rbf :
   if isin($#,1,3,4,5) # 1D reconstruction
     dx,x0,x1=$a1,{$#>1?[$a2,$a3]:[0,$a1-1]}
     phi_r={`$#>3?['$a4']:'$default_phi_r'`}
-    is_affine_term:={$#>4?$a5:0}
+    is_affine_term:="$#>4?$a5:0"
     check $dx>0" && "isbool($is_affine_term)
     e[^-1] "Reconstruct 1D image from keypoint set$?, with size "$dx", "\
       "from ("$x0") to ("$x1") and phi(r) = "$phi_r"."
@@ -21673,7 +22236,7 @@ rbf :
   elif isin($#,2,6,7,8) # 2D reconstruction
     dx,dy,x0,y0,x1,y1=$a1,$a2,{$#>2?[$a3,$a4,$a5,$a6]:[0,0,[$a1,$a2]-1]}
     phi_r={`$#>6?['$a7']:'$default_phi_r'`}
-    is_affine_term:={$#>7?$a8:0}
+    is_affine_term:="$#>7?$a8:0"
     check $dx>0" && "$dy>0" && "isbool($is_affine_term)
     e[^-1] "Reconstruct 2D image from keypoint set$?, with size "$dx,$dy", "\
       "from ("$x0,$y0") to ("$x1,$y1") and phi(r) = "$phi_r"."
@@ -21713,7 +22276,7 @@ rbf :
   elif isin($#,3,9,10,11) # 3D reconstruction
     dx,dy,dz,x0,y0,z0,x1,y1,z1=$a1,$a2,$a3,{$#>3?[$a4,$a5,$a6,$a7,$a8,$a9]:[0,0,0,[$a1,$a2,$a3]-1]}
     phi_r={`$#>9?['$a10']:'$default_phi_r'`}
-    is_affine_term:={$#>10?$a11:0}
+    is_affine_term:="$#>10?$a11:0"
     check $dx>0" && "$dy>0" && "$dz>0" && "isbool($is_affine_term)
     e[^-1] "Reconstruct 3D image from keypoint set$?, with size "$dx,$dy,$dz", "\
       "from ("$x0,$y0,$z0") to ("$x1,$y1,$z1") and phi(r) = "$phi_r"."
@@ -32047,20 +32610,17 @@ nn_lib :
       nn_define_backward(IN#);
       OUT#_is_first_axis?(
         d#IN+=mul(d#OUT,OUT#_params,OUT#_cols);
-        d#OUT#_params = mul(transpose(d#OUT,OUT#_rows),IN#,OUT#_cols);
-        d#OUT#_biases = OUT#_M*resize(d#OUT,OUT#_rows,OUT#_M,1,1,OUT#_rows,1,1,1,2);
+        batch_d#OUT#_params+=mul(transpose(d#OUT,OUT#_rows),IN#,OUT#_cols);
+        batch_d#OUT#_biases+=OUT#_M*resize(d#OUT,OUT#_rows,OUT#_M,1,1,OUT#_rows,1,1,1,2);
       ):(
         OUT#_is_permutation?(d#OUT#_S2 = OUT#_permute(d#OUT,OUT#_width,OUT#_height,OUT#_depth,OUT#_spectrum)):
           ref(d#OUT,d#OUT#_S2);
         d#OUT#_S1 = mul(OUT#_params_t,d#OUT#_S2,OUT#_M);
         OUT#_is_permutation?(d#IN+=OUT#_inv_permute(d#OUT#_S1,IN#_width,IN#_height,IN#_depth,IN#_spectrum)):
           (d#IN+=d#OUT#_S1);
-        d#OUT#_params = mul(d#OUT#_S2,transpose(OUT#_S1,OUT#_M),OUT#_cols);
-        d#OUT#_biases = OUT#_M*resize(d#OUT#_S2,OUT#_rows,2);
+        batch_d#OUT#_params+=mul(d#OUT#_S2,transpose(OUT#_S1,OUT#_M),OUT#_cols);
+        batch_d#OUT#_biases+=OUT#_M*resize(d#OUT#_S2,OUT#_rows,2);
       );
-      OUT#_weight_decay>0?(d#OUT#_params+=OUT#_weight_decay*OUT#_params);
-      batch_d#OUT#_params+=d#OUT#_params;
-      batch_d#OUT#_biases+=d#OUT#_biases;
     );
 
     nn_affine_end_backward(OUT) = (
@@ -32068,6 +32628,7 @@ nn_lib :
       merge(batch_d#OUT#_biases,+);
       batch_d#OUT#_params/=nn_batch_size;
       batch_d#OUT#_biases/=nn_batch_size;
+      OUT#_weight_decay>0?(batch_d#OUT#_params+=OUT#_weight_decay*OUT#_params);
     );
 
     nn_affine_update(P,O,learning_mode) = (
@@ -32421,20 +32982,17 @@ nn_lib :
       OUT#_is_padded?nn_crop_backward(OUT#_padded,IN#);
 
       # Compute dLOSS/dbiases (do not apply weight decay on biases!).
-      d#OUT#_biases = vector(#size(OUT#_biases));
-      fill(d#OUT#_biases,_nn_k,sum(d#OUT#_prestrided[_nn_k*OUT#_prestrided_whd,OUT#_prestrided_whd]));
-      batch_d#OUT#_biases+=d#OUT#_biases;
+      repeat (OUT#_spectrum,_nn_k,batch_d#OUT#_biases[_nn_k]+=sum(d#OUT[_nn_k*OUT#_whd,OUT#_whd]));
 
       # Compute dLOSS/dweights.
       # Output channel _nn_k only sees the input channels of its own group.
       const OUT#_dkc_x = OUT#_dilation_x*OUT#_kernel_center_x;
       const OUT#_dkc_y = OUT#_dilation_y*OUT#_kernel_center_y;
       const OUT#_dkc_z = OUT#_dilation_z*OUT#_kernel_center_z;
-      d#OUT#_params = vector(#size(OUT#_params));
 
       OUT#_groups_c==1?( # Standard convolution: no slicing of vectors
         repeat (OUT#_spectrum,_nn_k,
-          draw(d#OUT#_params,
+          draw(batch_d#OUT#_params,
             OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth,OUT#_spectrum*OUT#_padded_spectrum,
             correlate(crop(d#OUT#_prestrided,
                            OUT#_width_stride_x,OUT#_height_stride_y,OUT#_depth_stride_z,OUT#_spectrum,
@@ -32449,12 +33007,12 @@ nn_lib :
                       -OUT#_padded_shrink_stride_x,-OUT#_padded_shrink_stride_y,-OUT#_padded_shrink_stride_z,
                       OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth),
             0,0,0,_nn_k*OUT#_padded_spectrum,
-            OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth,OUT#_padded_spectrum);
+            OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth,OUT#_padded_spectrum,-1);
         );
       ):( # Grouped convolution: output channel _nn_k only sees the input channels of its group
         repeat (OUT#_spectrum,_nn_k,
           _nn_g = int(_nn_k/OUT#_out_group);  # Group of output channel _nn_k.
-          draw(d#OUT#_params,
+          draw(batch_d#OUT#_params,
             OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth,OUT#_spectrum*OUT#_in_group,
             correlate(crop(d#OUT#_prestrided,
                            OUT#_width_stride_x,OUT#_height_stride_y,OUT#_depth_stride_z,OUT#_spectrum,
@@ -32469,11 +33027,9 @@ nn_lib :
                       -OUT#_padded_shrink_stride_x,-OUT#_padded_shrink_stride_y,-OUT#_padded_shrink_stride_z,
                       OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth),
             0,0,0,_nn_k*OUT#_in_group,
-            OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth,OUT#_in_group);
+            OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth,OUT#_in_group,-1);
         );
       );
-      OUT#_weight_decay>0?(d#OUT#_params+=OUT#_weight_decay*OUT#_params);
-      batch_d#OUT#_params+=d#OUT#_params;
     );
 
     nn_conv_end_backward(OUT) = (
@@ -32481,6 +33037,7 @@ nn_lib :
       merge(batch_d#OUT#_biases,+);
       batch_d#OUT#_params/=nn_batch_size;
       batch_d#OUT#_biases/=nn_batch_size;
+      OUT#_weight_decay>0?(batch_d#OUT#_params+=OUT#_weight_decay*OUT#_params);
     );
 
     nn_conv_update(P,O,learning_mode) = (
@@ -32635,18 +33192,15 @@ nn_lib :
       OUT#_padding?nn_crop_backward(OUT#_padded,IN#);
 
       # Compute dLOSS/dbiases (do not apply weight decay on biases!).
-      d#OUT#_biases = vector(#size(OUT#_biases));
-      fill(d#OUT#_biases,_nn_k,sum(d#OUT#_prestrided[_nn_k*OUT#_prestrided_whd,OUT#_prestrided_whd]));
-      batch_d#OUT#_biases+=d#OUT#_biases;
+      repeat (OUT#_spectrum,_nn_k,batch_d#OUT#_biases[_nn_k]+=sum(d#OUT[_nn_k*OUT#_whd,OUT#_whd]));
 
       # Compute dLOSS/dweights.
       # Output channel _nn_k only sees the input channels of its own group.
       const OUT#_dkc = OUT#_dilation*OUT#_kernel_center;
-      d#OUT#_params = vector(#size(OUT#_params));
 
       OUT#_groups_c==1?( # Standard convolution: no slicing of vectors
         repeat (OUT#_spectrum,_nn_k,
-          draw(d#OUT#_params,
+          draw(batch_d#OUT#_params,
             OUT#_kernel_size,OUT#_kernel_size,1,OUT#_spectrum*OUT#_padded_spectrum,
             correlate(crop(d#OUT#_prestrided,
                            OUT#_width_stride,OUT#_height_stride,OUT#_depth,OUT#_spectrum,
@@ -32661,12 +33215,12 @@ nn_lib :
                        -OUT#_padded_shrink_stride,-OUT#_padded_shrink_stride,0,
                        OUT#_kernel_size,OUT#_kernel_size,1),
             0,0,0,_nn_k*OUT#_padded_spectrum,
-            OUT#_kernel_size,OUT#_kernel_size,1,OUT#_padded_spectrum);
+            OUT#_kernel_size,OUT#_kernel_size,1,OUT#_padded_spectrum,-1);
         );
       ):( # Grouped convolution: output channel _nn_k only sees the input channels of its group
         repeat (OUT#_spectrum,_nn_k,
           _nn_g = int(_nn_k/OUT#_out_group);  # Group of output channel _nn_k.
-          draw(d#OUT#_params,
+          draw(batch_d#OUT#_params,
             OUT#_kernel_size,OUT#_kernel_size,1,OUT#_spectrum*OUT#_in_group,
             correlate(crop(d#OUT#_prestrided,
                            OUT#_width_stride,OUT#_height_stride,OUT#_depth,OUT#_spectrum,
@@ -32681,11 +33235,9 @@ nn_lib :
                        -OUT#_padded_shrink_stride,-OUT#_padded_shrink_stride,0,
                        OUT#_kernel_size,OUT#_kernel_size,1),
             0,0,0,_nn_k*OUT#_in_group,
-            OUT#_kernel_size,OUT#_kernel_size,1,OUT#_in_group);
+            OUT#_kernel_size,OUT#_kernel_size,1,OUT#_in_group,-1);
         );
       );
-      OUT#_weight_decay>0?(d#OUT#_params+=OUT#_weight_decay*OUT#_params);
-      batch_d#OUT#_params+=d#OUT#_params;
     );
 
     nn_conv2d_end_backward(OUT) = (
@@ -32693,6 +33245,7 @@ nn_lib :
       merge(batch_d#OUT#_biases,+);
       batch_d#OUT#_params/=nn_batch_size;
       batch_d#OUT#_biases/=nn_batch_size;
+      OUT#_weight_decay>0?(batch_d#OUT#_params+=OUT#_weight_decay*OUT#_params);
     );
 
     nn_conv2d_update(P,O,learning_mode) = (
@@ -32848,18 +33401,15 @@ nn_lib :
       OUT#_padding?nn_crop_backward(OUT#_padded,IN#);
 
       # Compute dLOSS/dbiases (do not apply weight decay on biases!).
-      d#OUT#_biases = vector(#size(OUT#_biases));
-      fill(d#OUT#_biases,_nn_k,sum(d#OUT#_prestrided[_nn_k*OUT#_prestrided_whd,OUT#_prestrided_whd]));
-      batch_d#OUT#_biases+=d#OUT#_biases;
+      repeat (OUT#_spectrum,_nn_k,batch_d#OUT#_biases[_nn_k]+=sum(d#OUT[_nn_k*OUT#_whd,OUT#_whd]));
 
       # Compute dLOSS/dweights.
       # Output channel _nn_k only sees the input channels of its own group.
       const OUT#_dkc = OUT#_dilation*OUT#_kernel_center;
-      d#OUT#_params = vector(#size(OUT#_params));
 
       OUT#_groups_c==1?( # Standard convolution: no slicing of vectors
         repeat (OUT#_spectrum,_nn_k,
-          draw(d#OUT#_params,
+          draw(batch_d#OUT#_params,
             OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size,OUT#_spectrum*OUT#_padded_spectrum,
             correlate(crop(d#OUT#_prestrided,
                            OUT#_width_stride,OUT#_height_stride,OUT#_depth_stride,OUT#_spectrum,
@@ -32874,12 +33424,12 @@ nn_lib :
                       -OUT#_padded_shrink_stride,-OUT#_padded_shrink_stride,-OUT#_padded_shrink_stride,
                       OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size),
             0,0,0,_nn_k*OUT#_padded_spectrum,
-            OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size,OUT#_padded_spectrum);
+            OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size,OUT#_padded_spectrum,-1);
         );
       ):( # Grouped convolution: output channel _nn_k only sees the input channels of its group
         repeat (OUT#_spectrum,_nn_k,
           _nn_g = int(_nn_k/OUT#_out_group);  # Group of output channel _nn_k.
-          draw(d#OUT#_params,
+          draw(batch_d#OUT#_params,
             OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size,OUT#_spectrum*OUT#_in_group,
             correlate(crop(d#OUT#_prestrided,
                            OUT#_width_stride,OUT#_height_stride,OUT#_depth_stride,OUT#_spectrum,
@@ -32894,11 +33444,9 @@ nn_lib :
                       -OUT#_padded_shrink_stride,-OUT#_padded_shrink_stride,-OUT#_padded_shrink_stride,
                       OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size),
             0,0,0,_nn_k*OUT#_in_group,
-            OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size,OUT#_in_group);
+            OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size,OUT#_in_group,-1);
         );
       );
-      OUT#_weight_decay>0?(d#OUT#_params+=OUT#_weight_decay*OUT#_params);
-      batch_d#OUT#_params+=d#OUT#_params;
     );
 
     nn_conv3d_end_backward(OUT) = (
@@ -32906,6 +33454,7 @@ nn_lib :
       merge(batch_d#OUT#_biases,+);
       batch_d#OUT#_params/=nn_batch_size;
       batch_d#OUT#_biases/=nn_batch_size;
+      OUT#_weight_decay>0?(batch_d#OUT#_params+=OUT#_weight_decay*OUT#_params);
     );
 
     nn_conv3d_update(P,O,learning_mode) = (
@@ -33024,16 +33573,19 @@ nn_lib :
       const OUT#_dropout_mc = axes&8?1:OUT#_spectrum;
       const OUT#_dropout_nbvalues = OUT#_dropout_mw*OUT#_dropout_mh*OUT#_dropout_md*OUT#_dropout_mc;
       OUT#_dropout_rate?(OUT#_dropout_values = vector(##OUT#_dropout_nbvalues));
+      const OUT#_dropout_fact = 1/(1 - OUT#_dropout_rate);
+      const OUT#_dropout_is_resize = OUT#_dropout_mw!=OUT#_width || OUT#_dropout_mh!=OUT#_height ||
+                                     OUT#_dropout_md!=OUT#_depth || OUT#_dropout_mc!=OUT#_spectrum;
     );
 
     nn_dropout_forward(OUT,IN) = (
       OUT#_dropout_rate?(
-        fill(OUT#_dropout_values,u>=OUT#_dropout_rate);
-        OUT#_dropout_fact = 1/(1 - OUT#_dropout_rate);
-        OUT#_dropout_mask = resize(OUT#_dropout_values,
-                                   OUT#_dropout_mw,OUT#_dropout_mh,OUT#_dropout_md,OUT#_dropout_mc,
-                                   OUT#_width,OUT#_height,OUT#_depth,OUT#_spectrum,1);
-        OUT#_dropout_mask*=OUT#_dropout_fact;
+        fill(OUT#_dropout_values,(u>=OUT#_dropout_rate)*OUT#_dropout_fact);
+        OUT#_dropout_is_resize?(
+          OUT#_dropout_mask = resize(OUT#_dropout_values,
+                                     OUT#_dropout_mw,OUT#_dropout_mh,OUT#_dropout_md,OUT#_dropout_mc,
+                                     OUT#_width,OUT#_height,OUT#_depth,OUT#_spectrum,1);
+        ):ref(OUT#_dropout_values,OUT#_dropout_mask);
         OUT# = IN#*OUT#_dropout_mask;
       ):(
         ref(IN#,OUT#);
@@ -33077,6 +33629,17 @@ nn_lib :
 
     nn_fc_init_backward(OUT,IN,weight_decay) = (
       const OUT#_weight_decay = weight_decay;
+      OUT#_groups==1?(
+        OUT#_params_t = transpose(OUT#_params,size(IN#));
+      ):(
+        OUT#_params_t = vector(#size(OUT#_params));
+        repeat (OUT#_groups,_nn_k,
+          _nn_off = _nn_k*OUT#_outg*OUT#_ing;
+          copy(OUT#_params_t[_nn_off],
+               transpose(OUT#_params[_nn_off,OUT#_outg*OUT#_ing],OUT#_ing),
+               OUT#_outg*OUT#_ing);
+        );
+      );
       batch_d#OUT#_params = vector(#size(OUT#_params));
       batch_d#OUT#_biases = vector(#size(OUT#_biases));
     );
@@ -33084,29 +33647,25 @@ nn_lib :
     nn_fc_backward(OUT,IN) = (
       nn_define_backward(IN#);
       OUT#_groups==1?(
-        d#IN+=mul(transpose(OUT#_params,size(IN#)),d#OUT);
-        d#OUT#_params = mul(d#OUT,IN#,size(IN#));
+        d#IN+=mul(OUT#_params_t,d#OUT);
+        batch_d#OUT#_params+=mul(d#OUT,IN#,size(IN#));
       ):(
-        d#OUT#_params = vector(#size(OUT#_params));
         repeat(OUT#_groups,_nn_k,
           _nn_ii = _nn_k*OUT#_ing;
           _nn_oo = _nn_k*OUT#_outg;
 
           # Gradient w.r.t. the input (accumulated).
           copy(d#IN[_nn_ii],
-               mul(transpose(OUT#_params[_nn_oo*OUT#_ing,OUT#_outg*OUT#_ing],OUT#_ing),d#OUT[_nn_oo,OUT#_outg]),
+               mul(OUT#_params_t[_nn_oo*OUT#_ing,OUT#_outg*OUT#_ing],d#OUT[_nn_oo,OUT#_outg]),
                OUT#_ing,1,1,-1);
 
           # Gradient w.r.t. the weights of the group (outer product).
-          copy(d#OUT#_params[_nn_oo*OUT#_ing],
+          copy(batch_d#OUT#_params[_nn_oo*OUT#_ing],
                mul(d#OUT[_nn_oo,OUT#_outg],IN#[_nn_ii,OUT#_ing],OUT#_ing),
-               OUT#_outg*OUT#_ing);
+               OUT#_outg*OUT#_ing,1,1,-1);
         );
       );
-      d#OUT#_biases = d#OUT;
-      OUT#_weight_decay>0?(d#OUT#_params+=OUT#_weight_decay*OUT#_params);
-      batch_d#OUT#_params+=d#OUT#_params;
-      batch_d#OUT#_biases+=d#OUT#_biases;
+      batch_d#OUT#_biases+=d#OUT;
     );
 
     nn_fc_end_backward(OUT) = (
@@ -33114,6 +33673,7 @@ nn_lib :
       merge(batch_d#OUT#_biases,+);
       batch_d#OUT#_params/=nn_batch_size;
       batch_d#OUT#_biases/=nn_batch_size;
+      OUT#_weight_decay>0?(batch_d#OUT#_params+=OUT#_weight_decay*OUT#_params);
     );
 
     nn_fc_update(P,O,learning_mode) = (
@@ -33282,10 +33842,10 @@ nn_lib :
         );
       );
       OUT#_count = vmax(OUT#_count,1);
-      OUT# = vector(##OUT#_width*OUT#_height*OUT#_spectrum);
     );
 
     nn_matpatch2d_forward(OUT,IN) = (
+      OUT# = vector(##OUT#_width*OUT#_height*OUT#_spectrum);
       _nn_k = 0;
       repeat (OUT#_nb_rows,_nn_n,
         repeat (OUT#_nb_cols,_nn_m,
@@ -33927,7 +34487,7 @@ nn_lib :
           OUT#[_nn_off++] = nn_normp(OUT#_crop,OUT#_p);
         );
         OUT#;
-      ):(OUT# = nn_normp(IN#,OUT#_p));
+      ):(OUT# = [ nn_normp(IN#,OUT#_p) ]);
     );
 
     nn_norm_backward(OUT,IN) = (
@@ -33963,7 +34523,7 @@ nn_lib :
           ++_nn_off;
         );
         OUT#;
-      ):(d#IN+=nn_dnormp(IN#,OUT#,OUT#_p)*d#OUT);
+      ):(d#IN+=nn_dnormp(IN#,OUT#[0],OUT#_p)*d#OUT[0]);
     );
 
     # normalize: Variance/mean, RMS normalization, or simple affine/linear transform.
@@ -34132,14 +34692,13 @@ nn_lib :
     );
 
     nn_parameters_backward(OUT) = (
-      ref(d#OUT,d#OUT#_params);
-      OUT#_weight_decay>0?(d#OUT#_params+=OUT#_weight_decay*OUT#_params);
-      batch_d#OUT#_params+=d#OUT#_params;
+      batch_d#OUT#_params+=d#OUT;
     );
 
     nn_parameters_end_backward(OUT) = (
       merge(batch_d#OUT#_params,+);
       batch_d#OUT#_params/=nn_batch_size;
+      OUT#_weight_decay>0?(batch_d#OUT#_params+=OUT#_weight_decay*OUT#_params);
     );
 
     nn_parameters_update(P,O,learning_mode) = (
@@ -37440,10 +37999,10 @@ nn_trainer : check "isvarname(['$1']) && # out
     learning_mode=${_${net}_${name}_learning_mode}
 
     if isin('$type','conv','conv2d','conv3d','fc','affine','normalize','parameters')
-      _${net}_update.="nn_"${type}"_update("${net}_$name,$optimizer,$learning_mode");"
 
       # Allocate extra data needed by optimizer (moments).
       if $learning_mode
+        _${net}_update.="nn_"${type}"_update("${net}_$name,$optimizer,$learning_mode");"
         if !isint(${${net}_${name}_m}) +f[${net}_$name] 0 => ${net}_${name}_m fi
         _${net}_trainer_data.=${net}_${name}_m,
         if isin('$optimizer','rmsprop','adam','adamax')
@@ -53859,27 +54418,256 @@ _fx_colorize_lineart_smart :
     fi
   } }
 
-#@gui Dithering : fx_ditheredbw, fx_ditheredbw(0)
+#@gui Dithering : fx_ditheredbw_generic, fx_ditheredbw_generic_preview(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
-# Converts the image to 1-bit B&W using a dithering algorithm.
+# Converts the image to dithered B&W, duotone, or quantized color using various dithering patterns.
 #@gui : "}, sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Tone & Pre-Processing:</b></span></small>")
 #@gui : Brightness (%) = ~float(0,-100,100)
 #@gui : Contrast (%) = ~float(0,-100,100)
 #@gui : Gamma (%) = ~float(0,-100,100)
-#@gui : Hue = ~float(0,0,360)
-#@gui : Saturation (%) = ~float(0,0,100)
-#@gui : Smoothness = float(0,0,10)
+#@gui : Smoothness (px) = float(0,0,10)
+#@gui : Pre-Sharpen (%) = float(0,0,100)
+#@gui : Invert Pattern = bool(0)
 #@gui : sep = separator()
-#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
-fx_ditheredbw :
-  foreach {
-    split_opacity l[0] {
-      luminance  adjust_colors ${1-3} b $6
-      ditheredbw
-      if $4" || "$5 / 255 i[0] 100%,100%,1,2 fc[0] $4,{$5%} a c hsv2rgb fi
+#@gui : note = note("<small><span color="#CC3300"><b>Dithering:</b></span></small>")
+#@gui : Algorithm = ~choice{"Floyd-Steinberg","Atkinson","Jarvis-Judice-Ninke","Stucki","Burkes",\
+# "Sierra (3-Row)","Sierra Lite","Ordered (Bayer 2x2)","Ordered (Bayer 4x4)",\
+# "Ordered (Bayer 8x8)","Ordered (Clustered Dot 4x4)","Ordered (Halftone 8x8)",\
+# "Ordered (Diagonal Lines 4x4)","Ordered (Crosshatch 8x8)","White Noise",\
+# "Interleaved Gradient Noise","Simple Threshold"}
+#@gui : Strength (%) = float(100,0,150)
+#@gui : Serpentine Scan = bool(1)
+#@gui : Quantization Levels = ~int(2,2,8)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Dot Geometry:</b></span></small>")
+#@gui : Dot Size (px) = ~int(1,1,16)
+#@gui : Dot Shape = ~choice("Square","Circle","Rounded Square","Diamond")
+#@gui : Dot Fill (%) = float(100,40,100)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Colors:</b></span></small>")
+#@gui : Color Mode = ~choice("Duotone","RGB Channels")
+#@gui : Dark Color = color(0,0,0,255)
+#@gui : Light Color = color(255,255,255,255)
+#@gui : sep = separator()
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/10</i>.</small>")
+__fx_ditheredbw_generic :
+  bri,con,gam,smo,shp,inv,algo,str,serp,lvls,dsz,dshp,dfill,cmode,dr,dg,db,da,lr,lg,lb,la=${1-22}
+
+fx_ditheredbw_generic :
+  __$0 $*
+  foreach { nm={n}
+    split_opacity
+    l[0] {
+      ow,oh:=w,h
+      if !$cmode luminance fi
+      adjust_colors $bri,$con,$gam
+      if $smo>0 b $smo fi
+      if $shp>0 sharpen {$shp*3} c 0,255 fi
+      if $inv f "255 - i" fi
+      c 0,255
+      if $dsz>1
+        nw,nh:=vmax(1,round([w,h]/$dsz))
+        r $nw,$nh,1,100%,2
+      fi
+      s c foreach { _$0 $algo,$str,$serp,$lvls } a c
+
+      if $dsz==1" || "(!$dshp" && "$dfill==100)
+        if $dsz>1 r $ow,$oh,1,100%,1 fi
+      else
+        $ow,$oh,1,{0,s},"
+          begin(
+            const cw = $ow/w#0;
+            const ch = $oh/h#0;
+            const rad = 0.5*$dfill%;
+            const aa = min(cw,ch);
+          );
+          fx = (x + 0.5)/cw;
+          fy = (y + 0.5)/ch;
+          cx = cut(int(fx),0,w#0 - 1);
+          cy = cut(int(fy),0,h#0 - 1);
+          ux = (fx - cx) - 0.5;
+          uy = (fy - cy) - 0.5;
+          dist = !$dshp?(max(abs(ux),abs(uy)) - rad):
+                 $dshp==1?(hypot(ux,uy) - rad):
+                 $dshp==2?(cr = 0.35*rad; b = rad - cr; hypot(max(abs(ux) - b,0),max(abs(uy) - b,0)) - cr):
+                 (abs(ux) + abs(uy) - rad)/sqrt(2);
+          m = !$dshp?(dist<=0):cut(0.5 - dist*aa,0,1);
+          m*i(#0,cx,cy,0,c)"
+        rm..
+      fi
+      if $inv f "255 - i" fi
+      if !$cmode
+        has_col:=$dr!=$dg||$dg!=$db||$lr!=$lg||$lg!=$lb
+        has_alp:=$da<255||$la<255
+        if $has_col
+          if $has_alp
+            100%,100%,1,4,"
+              t = i(#0,x,y)/255;
+              a0 = $da/255;
+              a1 = $la/255;
+              a = lerp(a0,a1,t);
+              rgb = a>0?lerp([ $dr,$dg,$db ]*a0,[ $lr,$lg,$lb ]*a1,t)/a:[ 0,0,0 ];
+              [ rgb,255*a ]"
+          else
+            100%,100%,1,3,"t = i(#0,x,y)/255; lerp([ $dr,$dg,$db ],[ $lr,$lg,$lb ],t)"
+          fi
+          rm..
+        elif $has_alp
+          100%,100%,1,2,"
+            t = i(#0,x,y)/255;
+            a0 = $da/255;
+            a1 = $la/255;
+            a = lerp(a0,a1,t);
+            g = a>0?lerp($dr*a0,$lr*a1,t)/a:0;
+            [ g,255*a ]"
+          rm..
+        elif $dr!=0" || "$lr!=255
+          f "lerp($dr,$lr,i/255)"
+        fi
+      fi
     }
-    a c
+    if !$cmode" && "($da<255" || "$la<255) k[0] else a c fi
+    => $nm
   }
+
+fx_ditheredbw_generic_preview :
+  __fx_ditheredbw_generic $*
+  fx_ditheredbw_generic $*
+  s:=$algo<=6?2:1
+  d:=$dsz>1?2:1
+  v:=$cmode?1:2
+  u "{}{}{}{}{}{}"\
+    "{}{}{}_"$s"{}"\
+    "{}{}_"$d"{}_"$d\
+    "{}{}_"$v"{}_"$v
+
+_fx_ditheredbw_generic :
+  algo,str,serp,lvls=${1-4}
+  if $algo<=6
+    eval "
+      const W = w#0;
+      const H = h#0;
+      const step = 255/($lvls - 1);
+      const strength = $str%;
+      if (!$algo,
+        ntaps = 4;
+        dx = [ 1,-1,0,1,0,0,0,0,0,0,0,0];
+        dy = [ 0,1,1,1,0,0,0,0,0,0,0,0];
+        wt = [ 7,3,5,1,0,0,0,0,0,0,0,0]/16;
+      ,if ($algo==1,
+        ntaps = 6;
+        dx = [1,2,-1,0,1,0,0,0,0,0,0,0];
+        dy = [0,0,1,1,1,2,0,0,0,0,0,0];
+        wt = [1,1,1,1,1,1,0,0,0,0,0,0]/8;
+      ,if ($algo==2,
+        ntaps = 12;
+        dx = [1,2,-2,-1,0,1,2,-2,-1,0,1,2];
+        dy = [0,0,1,1,1,1,1,2,2,2,2,2];
+        wt = [7,5,3,5,7,5,3,1,3,5,3,1]/48;
+      ,if ($algo==3,
+        ntaps = 12;
+        dx = [1,2,-2,-1,0,1,2,-2,-1,0,1,2];
+        dy = [0,0,1,1,1,1,1,2,2,2,2,2];
+        wt = [8,4,2,4,8,4,2,1,2,4,2,1]/42;
+      ,if ($algo==4,
+        ntaps = 7;
+        dx = [1,2,-2,-1,0,1,2,0,0,0,0,0];
+        dy = [0,0,1,1,1,1,1,0,0,0,0,0];
+        wt = [8,4,2,4,8,4,2,0,0,0,0,0]/32;
+      ,if ($algo==5,
+        ntaps = 10;
+        dx = [1,2,-2,-1,0,1,2,-1,0,1,0,0];
+        dy = [0,0,1,1,1,1,1,2,2,2,0,0];
+        wt = [5,3,2,4,5,4,2,2,3,2,0,0]/32;
+      ,
+        ntaps = 3;
+        dx = [1,-1,0,0,0,0,0,0,0,0,0,0];
+        dy = [0,1,1,0,0,0,0,0,0,0,0,0];
+        wt = [2,1,1,0,0,0,0,0,0,0,0,0]/4;
+      ))))));
+      for (py = 0, py<H, ++py,
+        rev = $serp && (py%2);
+        dir = rev?-1:1;
+        xstart = rev?(W - 1):0;
+        for (px = xstart, px >= 0 && px<W, px += dir,
+          oldv = cut(i(#0,px,py),-255,510);
+          newv = round(cut(oldv,0,255)/step)*step;
+          i(#0,px,py) = newv;
+          err = (oldv - newv)*strength;
+          for (k = 0, k<ntaps, ++k,
+            nx = px + dir*dx[k];
+            ny = py + dy[k];
+            if (nx >= 0 && nx<W && ny<H,
+              i(#0,nx,ny) += err*wt[k];
+            );
+          );
+        );
+      )"
+  elif $algo<=13
+    if $algo==7
+      2,2,1,1,"xc = xor(x,y); v = ((xc&1)<<1) | (y&1); (v + 0.5)/4"
+    elif $algo==8
+      4,4,1,1,"
+        xc = xor(x,y);
+        v = 0;
+        repeat (2,k,v = (v<<2) | (((xc>>k)&1)<<1) | ((y>>k)&1));
+        (v + 0.5)/16"
+    elif $algo==9
+      8,8,1,1,"
+        xc = xor(x,y);
+        v = 0;
+        repeat (3,k,v = (v<<2) | (((xc>>k)&1)<<1) | ((y>>k)&1));
+        (v + 0.5)/64"
+    elif $algo==10
+      (12,5,6,13;4,0,1,7;11,3,2,8;15,10,9,14) f. "(i + 0.5)/16"
+    elif $algo==11
+      8,8,1,1,"
+        xc = xor(x,y);
+        b = 0;
+        repeat (3,k,b = (b<<2) | (((xc>>k)&1)<<1) | ((y>>k)&1));
+        hypot(x - 3.5,y - 3.5) + 0.002*b"
+      n. {[0.5,63.5]/64}
+    elif $algo==12
+      (0,4,8,12;6,10,14,2;9,13,1,5;15,3,7,11) f. "(i + 0.5)/16"
+    else
+      8,8,1,1,"
+        xc = xor(x,y);
+        b = 0;
+        repeat (3,k,b = (b<<2) | (((xc>>k)&1)<<1) | ((y>>k)&1));
+        d1 = abs(((x + y)%8) - 3.5);
+        d2 = abs(((x - y + 8)%8) - 3.5);
+        min(d1,d2) + 0.005*b"
+      n. {[0.5,63.5]/64}
+    fi
+    f.. "
+      begin(
+        step = 255/($lvls - 1);
+        amp = $str%*step;
+        mw = w#1;
+        mh = h#1;
+      );
+      m = i(#1,x%mw,y%mh);
+      v = i + amp*(m - 0.5);
+      round(cut(v,0,255)/step)*step"
+    rm.
+  else
+    f "
+      begin(
+        const step = 255/($lvls - 1);
+        const amp = $str%*step;
+      );
+      m = ($algo==14)?(
+        h = sin(x*12.9898 + y*78.233)*43758.5453;
+        h - floor(h)
+      ):(($algo==15)?(
+        t = 0.06711056*x + 0.00583715*y;
+        h = 52.9829189*(t - floor(t));
+        h - floor(h)
+      ):0.5);
+      v = i + amp*(m - 0.5);
+      round(cut(v,0,255)/step)*step"
+  fi
 
 #@gui Engrave : fx_engrave, fx_engrave_preview(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -69704,7 +70492,7 @@ fx_pixel_stretch_preview :
     xs0,ys0,xs1,ys1:=[I[0],I[2]]
     r. {round(max(abs($xs1-$xs0),abs($ys1-$ys0)))},1,1,100%,3 +warp[0] .,0,1,1 rm..
   else # Custom slice
-    xs0,ys0,xs1,ys1:={fact=[w#0,h#0]%;[[$slice_sx,$slice_sy]*fact,[$slice_ex,$slice_ey]*fact]}
+    xs0,ys0,xs1,ys1:="fact=[w#0,h#0]%;[[$slice_sx,$slice_sy]*fact,[$slice_ex,$slice_ey]*fact]"
     {round(max(abs($xs1-$xs0),abs($ys1-$ys0)))},1,1,4,"P = lerp([ $xs0,$ys0 ],[ $xs1,$ys1 ],x/(w - 1));I(#0,P,1,1)"
   fi
   => slice
@@ -69788,7 +70576,7 @@ fx_pixel_stretch :
       xs0,ys0,xs1,ys1:=[I[0],I[2]]
       r. {round(max(abs($xs1-$xs0),abs($ys1-$ys0)))},1,1,100%,3 +warp[0] .,0,1,1 rm..
     else # Custom slice
-      xs0,ys0,xs1,ys1:={fact=[w#0,h#0]%;[[$slice_sx,$slice_sy]*fact,[$slice_ex,$slice_ey]*fact]}
+      xs0,ys0,xs1,ys1:="fact=[w#0,h#0]%;[[$slice_sx,$slice_sy]*fact,[$slice_ex,$slice_ey]*fact]"
       {max(abs($xs1-$xs0),abs($ys1-$ys0))},1,1,4,"P = lerp([ $xs0,$ys0 ],[ $xs1,$ys1 ],x/(w - 1));I(#0,P,1,1)"
     fi
     => slice
