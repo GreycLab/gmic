@@ -5312,7 +5312,7 @@ _input_bytes :
 #@cli : Insert CLUT data from a .cube filename (Adobe CLUT file format).
 #@cli : Default value: 'convert_1d_cluts_to_3d=0'.
 +input_cube : skip ${2=0}
-  e[^-1] "Input CLUT from file '"{/"$1"}"'"
+  e[^-1] "Input CLUT from file '"{/"$1"}"'."
   l[] {
     it[] "$1" f "i<_' ' && i!=10?_' ':i" s -,10
     i[0] 0
@@ -5398,7 +5398,7 @@ _input_bytes :
 #@cli input_gif : "filename"
 #@cli : Load static or animated images from a .gif file.
 +input_gif :
-  e[^-1] "Input file '"{/"$1"}"' at position "$!
+  e[^-1] "Input file '"{/"$1"}"' at position "$!"."
   pos=$!
   l[] {
     0 => "$1" folder={f} basename={b} ext={x} if narg($ext) ext..=. fi rm.
@@ -5763,7 +5763,7 @@ _input_normalized :
 #@cli input_obj : filename
 #@cli : Input specified 3D mesh from a .obj Wavefront file.
 +input_obj :
-  e[^-1] "Input 3D mesh from file '"{/"$*"}"'"
+  e[^-1] "Input 3D mesh from file '"{/"$*"}"'."
   l[] {
     it "$1" f "i<=_' ' && i!=_'\n'?_' ':i" # Normalize blank characters
     0 => "$1" folder={f} rm. # Retrieve file folder
@@ -6039,7 +6039,7 @@ __input_obj_parse_mtl : skip "${1=}"
 #@cli : If 'merge_vertices' is set to 1, identical vertices are merged (shared by adjacent triangles).
 #@cli : Default value: 'merge_vertices=1'.
 +input_stl : skip ${2=1}
-  e[^-1] "Input 3D mesh from file '"{/"$*"}"'"
+  e[^-1] "Input 3D mesh from file '"{/"$*"}"'."
   if !isfile('"$1"') error[0--3] "Command '$0': File '$1' not found." fi
   size:=fsize('$1')
   if $size<6 error[0--3] "Command '$0': File '$1' is too short to be a .stl file." fi
@@ -6180,7 +6180,7 @@ _input_text :
   e[^-1] "Input TGA image file '$1'."
   l[] {
     ib "$1"
-    if h<18 rm. error[0--4] "input_tga: File '$1' is too small to be a valid TGA file." fi
+    if h<18 rm. error[0--4] "$0: File '$1' is too small to be a valid TGA file." fi
 
     # Parse TGA header (18 bytes, little-endian).
     eval "
@@ -6243,7 +6243,7 @@ _input_text :
       set('flip_y',flip_y)"
 
     if !$valid
-      rm. error[0--4] "input_tga: Unsupported or invalid TGA format "\
+      rm. error[0--4] "$0: Unsupported or invalid TGA format "\
                       "(type="$img_type", "${width}"x"${height}", "${bpp}"bpp) in '$1'."
     fi
 
@@ -6251,7 +6251,7 @@ _input_text :
     if !$is_rle" && "(($base_type==2" && "($bpp==24" || "$bpp==32))" || "($base_type==3" && "$bpp==8))
       expected_end:=$data_off+$width*$height*$pix_bytes-1
       if $expected_end>={-1,whd}
-        rm. error[0--4] "input_tga: Truncated pixel data in '$1'."
+        rm. error[0--4] "$0: Truncated pixel data in '$1'."
       fi
       rows. $data_off,$expected_end
       r. $pix_bytes,$width,$height,1,-1
