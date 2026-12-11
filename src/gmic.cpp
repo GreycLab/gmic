@@ -9842,10 +9842,8 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               error(true,0,0,
                     "Command 'output': File '%s', format does not take any output options (options '%s' specified).",
                     _filename.data(),options.data());
-
-            print(0,"Output 3D object%s as %s file '%s'.",
-                  gmic_selection.data(),uext.data(),_filename.data());
-
+            print(0,"Output 3D object%s as .%s file%s '%s'.",
+                  gmic_selection.data(),uext.data(),selection.height()==1?"":"s",_filename.data());
             cimg_forY(selection,l) {
               uind = selection[l];
               const CImg<T>& img = gmic_check_shared_image(images[uind]);
@@ -9887,18 +9885,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             }
             cimg_forY(selection,l)
               g_list[l].assign(images[selection[l]],true);
-            if (g_list.size()==1)
-              print(0,
-                    "Output image%s as %s file '%s', with pixel type '%s' (1 image %dx%dx%dx%d).",
-                    gmic_selection.data(),
-                    uext.data(),_filename.data(),
-                    stype,
-                    g_list[0].width(),g_list[0].height(),
-                    g_list[0].depth(),g_list[0].spectrum());
-            else print(0,"Output image%s as %s files '%s', with pixel type '%s'.",
-                       gmic_selection.data(),
-                       uext.data(),_filename.data(),
-                       stype);
+            print(0,
+                  "Output image%s as .%s file%s '%s', with pixel type '%s'.",
+                  gmic_selection.data(),
+                  uext.data(),g_list.size()==1?"":"s",_filename.data(),
+                  stype);
             if (!g_list)
               error(true,0,0,
                     "Command 'output': File '%s', instance list (%u,%p) is empty.",
@@ -9939,18 +9930,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               g_list.assign(selection.height());
               cimg_forY(selection,l)
                 g_list[l].assign(images[selection[l]],true);
-              if (g_list.size()==1)
-                print(0,
-                      "Output image%s as a%s %s file '%s' (1 image %dx%dx%dx%d).",
-                      gmic_selection.data(),
-                      bit_depth==0?s_0:bit_depth==8?s_8:s_16,
-                      uext.data(),_filename.data(),
-                      g_list[0].width(),g_list[0].height(),
-                      g_list[0].depth(),g_list[0].spectrum());
-              else print(0,"Output image%s as%s %s files '%s'.",
-                         gmic_selection.data(),
-                         bit_depth==0?s_0:bit_depth==8?s_8:s_16,
-                         uext.data(),_filename.data());
+              print(0,
+                    "Output image%s as a%s .%s file%s '%s'.",
+                    gmic_selection.data(),
+                    bit_depth==0?s_0:bit_depth==8?s_8:s_16,
+                    uext.data(),g_list.size()==1?"":"s",_filename.data());
               if (!g_list)
                 error(true,0,0,
                       "Command 'output': File '%s', instance list (%u,%p) is empty.",
@@ -10026,22 +10010,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             }
             cimg_forY(selection,l)
               g_list[l].assign(images[selection[l]],true);
-            if (g_list.size()==1)
-              print(0,"Output image%s as %s file '%s', with pixel type '%s', %s compression "
-                    "and %sbigtiff support (1 image %dx%dx%dx%d).",
-                    gmic_selection.data(),
-                    uext.data(),_filename.data(),stype,
-                    s_compression_type,
-                    use_bigtiff?"":"no ",
-                    g_list[0].width(),g_list[0].height(),
-                    g_list[0].depth(),g_list[0].spectrum());
-            else print(0,"Output image%s as %s file '%s', with pixel type '%s', "
-                       "%s compression, %s-page mode and %sbigtiff support.",
-                       gmic_selection.data(),
-                       uext.data(),_filename.data(),stype,
-                       s_compression_type,
-                       is_multipage?"multi":"single",
-                       use_bigtiff?"":"no ");
+            print(0,"Output image%s as .%s file%s '%s', with pixel type '%s', %s compression "
+                  "and %sbigtiff support.",
+                  gmic_selection.data(),
+                  uext.data(),g_list.size()==1?"":"s",_filename.data(),stype,
+                  s_compression_type,use_bigtiff?"":"no ");
             if (!g_list)
               error(true,0,0,
                     "Command 'output': File '%s', instance list (%u,%p) is empty.",
@@ -10094,18 +10067,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             }
             cimg_forY(selection,l)
               g_list[l].assign(images[selection[l]],true);
-            if (g_list.size()==1)
-              print(0,
-                    "Output image%s as %s file '%s', with quality %g%% (1 image %dx%dx%dx%d).",
-                    gmic_selection.data(),
-                    uext.data(),_filename.data(),
-                    quality,
-                    g_list[0].width(),g_list[0].height(),
-                    g_list[0].depth(),g_list[0].spectrum());
-            else print(0,"Output image%s as %s file '%s', with quality %g%%.",
-                       gmic_selection.data(),
-                       uext.data(),_filename.data(),
-                       quality);
+            print(0,
+                  "Output image%s as .%s file%s '%s', with quality %g%%.",
+                  gmic_selection.data(),
+                  uext.data(),g_list.size()==1?"":"s",_filename.data(),
+                  quality);
             if (!g_list)
               error(true,0,0,
                     "Command 'output': File '%s', instance list (%u,%p) is empty.",
@@ -10134,21 +10100,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             }
             cimg_forY(selection,l)
               g_list[l].assign(images[selection[l]],true);
-            if (g_list.size()==1)
-              print(0,
-                    "Output image%s as %s file '%s', with header get from file '%s' "
-                    "(1 image %dx%dx%dx%d).",
-                    gmic_selection.data(),
-                    uext.data(),_filename.data(),
-                    options.data(),
-                    g_list[0].width(),g_list[0].height(),
-                    g_list[0].depth(),g_list[0].spectrum());
-            else
-              print(0,
-                    "Output image%s as %s file '%s', with header get from file '%s'.",
-                    gmic_selection.data(),
-                    uext.data(),_filename.data(),
-                    options.data());
+            print(0,
+                  "Output image%s as .%s file%s '%s', with header get from file '%s'.",
+                  gmic_selection.data(),
+                  uext.data(),g_list.size()==1?"":"s",_filename.data(),
+                  options.data());
             if (g_list.size()==1)
               g_list[0].save_minc2(filename,options);
             else {
@@ -10171,18 +10127,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             }
             cimg_forY(selection,l)
               g_list[l].assign(images[selection[l]],true);
-            if (g_list.size()==1)
-              print(0,
-                    "Output image%s as %s file '%s', with pixel type '%s' (1 image %dx%dx%dx%d).",
-                    gmic_selection.data(),
-                    uext.data(),_filename.data(),
-                    stype,
-                    g_list[0].width(),g_list[0].height(),
-                    g_list[0].depth(),g_list[0].spectrum());
-            else print(0,"Output image%s as %s file '%s', with pixel type '%s'.",
-                       gmic_selection.data(),
-                       uext.data(),_filename.data(),
-                       stype);
+            print(0,
+                  "Output image%s as .%s file%s '%s', with pixel type '%s'.",
+                  gmic_selection.data(),
+                  uext.data(),g_list.size()==1?"":"s",_filename.data(),
+                  stype);
             if (!g_list)
               error(true,0,0,
                     "Command 'output': File '%s', instance list (%u,%p) is empty.",
@@ -10241,7 +10190,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             g_list.assign(selection.height());
             cimg_forY(selection,l)
               g_list[l].assign(images[selection[l]],true);
-            print(0,"Output image%s as %s file '%s', with pixel type '%s'.",
+            print(0,"Output image%s as .%s file '%s', with pixel type '%s'.",
                   gmic_selection.data(),
                   uext.data(),_filename.data(),
                   stype);
@@ -10275,7 +10224,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               g_list[l].assign(images[selection[l]],true);
               g_list_c[l].assign(image_names[selection[l]],true);
             }
-            print(0,"Output image%s as %s file '%s', with pixel type '%s'.",
+            print(0,"Output image%s as .%s file '%s', with pixel type '%s'.",
                   gmic_selection.data(),
                   uext.data(),_filename.data(),
                   stype);
@@ -10340,7 +10289,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             }
             cimg_forY(selection,l)
               g_list[l].assign(images[selection[l]],true);
-            print(0,"Output image%s as %s file '%s', with %g fps and %s codec.",
+            print(0,"Output image%s as .%s file '%s', with %g fps and %s codec.",
                   gmic_selection.data(),
                   uext.data(),_filename.data(),
                   fps,*name?name.data():"(default)");
@@ -10382,15 +10331,9 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
               }
               cimg_forY(selection,l)
                 g_list[l].assign(images[selection[l]],true);
-              if (g_list.size()==1)
-                print(0,"Output image%s as %s file '%s' (1 image %dx%dx%dx%d).",
-                      gmic_selection.data(),
-                      uext.data(),_filename.data(),
-                      g_list[0].width(),g_list[0].height(),
-                      g_list[0].depth(),g_list[0].spectrum());
-              else print(0,"Output image%s as %s file '%s'.",
-                         gmic_selection.data(),uext.data(),_filename.data());
-
+              print(0,"Output image%s as .%s file%s '%s'.",
+                    gmic_selection.data(),
+                    uext.data(),g_list.size()==1?"":"s",_filename.data());
               if (*options)
                 error(true,0,0,
                       "Command 'output': File '%s', format '%s' does not take any output options "

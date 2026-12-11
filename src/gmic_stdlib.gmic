@@ -6883,6 +6883,23 @@ output_gmz : skip ${2=auto}
   o cimgz:$1,$2
   rm.
 
+#@cli on : eq. to 'outputn'.
+on :
+  _gmic_s="$?" v + _outputn $*
+
+#@cli outputn : filename,_index
+#@cli : Output selected images as automatically numbered filenames in repeat...done loops.
+#@cli : (eq. to 'on').
+outputn :
+  _gmic_s="$?" v + _$0 $*
+
+_outputn : skip "${2=}"
+  if $#==1 filename=${filename\ "$1",$>}
+  else filename=${filename\ "$1",$2}
+  fi
+  e[0--3] "Output image"$_gmic_s" as file '"{/$filename}"'."
+  o $filename
+
 #@cli output_obj : filename,_save_materials={ 0:No | 1:Yes }
 #@cli : Output selected 3D meshes as Wavefront .obj files.
 #@cli : Set 'save_materials' to '1' to produce a corresponding material file (`.mtl`) and possibly texture files.
@@ -7095,6 +7112,26 @@ output_obj : check "isbool(${2=1})" check3d
   }
   is_change 0
 
+#@cli op : eq. to 'outputp'.
+op :
+  _gmic_s="$?" v + _outputp $*
+
+#@cli outputp : prefix
+#@cli : Output selected images as prefixed versions of their original filenames.
+#@cli : (eq. to 'op').
+#@cli : Default value: 'prefix=_'.
+outputp :
+  _gmic_s="$?" v + _$0 $*
+
+_outputp : skip ${1="_"}
+  if $!>1 e[0--4] "Output image"$_gmic_s" to their initial locations, prefixed by '$1'."
+  else e[0--4] "Output image"$_gmic_s" to its initial location, prefixed by '$1'."
+  fi
+  foreach {
+    if ['{x}']!=0 ext=.{x} else ext= fi
+    o {f}$1{b}$ext
+  }
+
 #@cli output_stl : filename.stl
 #@cli : Save selected 3D objects as binary .stl files.
 #@cli : Only triangles and quadrangles (split into 2 triangles) are saved.
@@ -7178,41 +7215,86 @@ _output_text :
   e[0--3] "Output image"$_gmic_s" as text-data file '"{/"$1"}"'."
   o raw:"$1",uint8
 
-#@cli on : eq. to 'outputn'.
-on :
-  _gmic_s="$?" v + _outputn $*
-
-#@cli outputn : filename,_index
-#@cli : Output selected images as automatically numbered filenames in repeat...done loops.
-#@cli : (eq. to 'on').
-outputn :
-  _gmic_s="$?" v + _$0 $*
-
-_outputn : skip "${2=}"
-  if $#==1 filename=${filename\ "$1",$>}
-  else filename=${filename\ "$1",$2}
-  fi
-  e[0--3] "Output image"$_gmic_s" as file '"{/$filename}"'."
-  o $filename
-
-#@cli op : eq. to 'outputp'.
-op :
-  _gmic_s="$?" v + _outputp $*
-
-#@cli outputp : prefix
-#@cli : Output selected images as prefixed versions of their original filenames.
-#@cli : (eq. to 'op').
-#@cli : Default value: 'prefix=_'.
-outputp :
-  _gmic_s="$?" v + _$0 $*
-
-_outputp : skip ${1="_"}
-  if $!>1 e[0--4] "Output image"$_gmic_s" to their initial locations, prefixed by '$1'."
-  else e[0--4] "Output image"$_gmic_s" to its initial location, prefixed by '$1'."
-  fi
+#@cli output_tga : "filename",_is_compressed={ 0:No | 1:Yes }
+#@cli : Output selected images as one or several numbered .tga file(s).
+output_tga : check "isbool(${2=1})"
+  e[^-1] "Output image$? as .tga file '$1'."
+  is_rle,is_seq:=$2!=0,$!>1
   foreach {
-    if ['{x}']!=0 ext=.{x} else ext= fi
-    o {f}$1{b}$ext
+    if d>1 || s<1 || s>4 || w>65535 || h>65535
+      error[0--4] "Command '$0': Unsupported image dimensions ("{w}"x"{h}"x"{d}"x"{s}") for file '$1'."
+    fi
+    if $is_seq fn=${"filename \"$1\",$>"} else fn="$1" fi
+
+    # Build 18-byte little-endian TGA header (bottom-to-top origin).
+    1,18,1,1,"
+      y==2?(s#0<=2?3:2) + ($is_rle?8:0):
+      y==12?w#0&255:
+      y==13?(w#0>>8)&255:
+      y==14?h#0&255:
+      y==15?(h#0>>8)&255:
+      y==16?s#0*8:
+      y==17?(s#0==2 || s#0==4?8:0):0"
+
+    # Prepare interleaved 8-bit BGR(A) pixel buffer from a copy of [0].
+    [0]
+    round. c. 0,255 mirror. y
+    if s==3 mirror. c
+    elif s==4 sh. 0,2 mirror. c rm.
+    fi
+    permute. cxyz
+    r. 1,{whds},1,1,-1
+
+    # Encode pixel data (raw or scanline RLE).
+    if !$is_rle
+      a[-2,-1] y
+    else
+      1,{0,whds+h*ceil(w/128)},1,1
+      rle_len,rle_end:="
+        const W = w#0;
+        const H = h#0;
+        const S = s#0;
+        same_pix(a,b) = (
+          pa = a*S; pb = b*S;
+          i[#-2,pa]==i[#-2,pb] &&
+          (S<2 || i[#-2,pa + 1]==i[#-2,pb + 1]) &&
+          (S<3 || i[#-2,pa + 2]==i[#-2,pb + 2]) &&
+          (S<4 || i[#-2,pa + 3]==i[#-2,pb + 3])
+        );
+        emit_pix(p,out_pos) = (
+          off = p*S;
+          repeat(S, c, i[#-1,out_pos + c] = i[#-2,off + c]);
+          out_pos + S;
+        );
+
+        out = 0;
+        for (y = 0, y<H, ++y,
+          x = 0;
+          while (x<W,
+            pix = y*W + x;
+            run = 1;
+            while (x + run<W && run<128 && same_pix(pix,pix + run), ++run);
+            if (run>=2,
+              i[#-1,out++] = 127 + run;
+              out = emit_pix(pix,out);
+              x += run;
+            ,
+              raw = 1;
+              stop = 0;
+              while (x + raw<W && raw<128 && !stop,
+                (x + raw + 1<W && same_pix(pix + raw,pix + raw + 1))?(stop = 1):(++raw);
+              );
+              i[#-1,out++] = raw - 1;
+              repeat(raw, k, out = emit_pix(pix + k,out));
+              x += raw;
+            );
+          );
+        ); [ out,out - 1 ]"
+      rows. 0,$rle_end
+      rm.. a[-2,-1] y
+    fi
+    o. raw:$fn,uint8
+    rm.
   }
 
 #@cli ow : eq. to 'outputw'.
