@@ -5403,7 +5403,7 @@ _input_bytes :
   l[] {
     0 => "$1" folder={f} basename={b} ext={x} if narg($ext) ext..=. fi rm.
     ib "$1" nbytes:=h
-    if $nbytes<13 error[0--4] "File '$1' is not a valid .gif image." fi
+    if $nbytes<13 error[0--4] "Command '$0': File '$1' is not a valid .gif image." fi
 
     # Parse GIF header, Global Color Table and all frame/extension blocks.
     1,1,1,15 => meta
@@ -5494,10 +5494,10 @@ _input_bytes :
         set('ok_sig',0);
       );
     "
-    if !$ok_sig error[0--4] "File '$1' is not a valid .gif image." fi
+    if !$ok_sig error[0--4] "Command '$0': File '$1' is not a valid .gif image." fi
     da_freeze[1]
     N={1,h}
-    if !$N error[0--4] "No image frames found in .gif file '$1'." fi
+    if !$N error[0--4] "Command '$0': No image frames found in .gif file '$1'." fi
 
     if !$W" || "!$H
       repeat $N {
@@ -6180,7 +6180,7 @@ _input_text :
   e[^-1] "Input .tga file '$1'."
   l[] {
     ib "$1"
-    if h<18 rm. error[0--4] "$0: File '$1' is too small to be a valid .tga file." fi
+    if h<18 rm. error[0--4] "Command '$0': File '$1' is too small to be a valid .tga file." fi
 
     # Parse TGA header (18 bytes, little-endian).
     eval "
@@ -6243,7 +6243,7 @@ _input_text :
       set('flip_y',flip_y)"
 
     if !$valid
-      rm. error[0--4] "$0: Unsupported or invalid .tga format "\
+      rm. error[0--4] "Command '$0': Unsupported or invalid .tga format "\
                       "(type="$img_type", "${width}"x"${height}", "${bpp}"bpp) in '$1'."
     fi
 
@@ -6251,7 +6251,7 @@ _input_text :
     if !$is_rle" && "(($base_type==2" && "($bpp==24" || "$bpp==32))" || "($base_type==3" && "$bpp==8))
       expected_end:=$data_off+$width*$height*$pix_bytes-1
       if $expected_end>={-1,whd}
-        rm. error[0--4] "$0: Truncated pixel data in '$1'."
+        rm. error[0--4] "Command '$0': Truncated pixel data in '$1'."
       fi
       rows. $data_off,$expected_end
       r. $pix_bytes,$width,$height,1,-1
@@ -6521,7 +6521,7 @@ output_gif : check "isnum(${2=0}) && $2>=0 && "\ # fps
       # Normalize frame dimensions (W,H) and channels (RGB or RGBA).
       has_alpha,W,H=0
       foreach { if isin(s,2,4) has_alpha=1 fi W,H:=vmax([$W,$H],[w,h]) }
-      if max($W,$H)>65535 error[0--4] ".gif dimensions cannot exceed 65535x65535." fi
+      if max($W,$H)>65535 error[0--4] "Command '$0': .gif dimensions cannot exceed 65535x65535." fi
       if $has_alpha to_rgba else to_rgb fi
       foreach { if [w,h]!=[$W,$H] r $W,$H,1,100%,0,0,0.5,0.5 fi }
       c 0,255 round
