@@ -32989,11 +32989,10 @@ nn_lib :
       const OUT#_dkc_x = OUT#_dilation_x*OUT#_kernel_center_x;
       const OUT#_dkc_y = OUT#_dilation_y*OUT#_kernel_center_y;
       const OUT#_dkc_z = OUT#_dilation_z*OUT#_kernel_center_z;
-      d#OUT#_params = vector(#size(OUT#_params));
 
       OUT#_groups_c==1?( # Standard convolution: no slicing of vectors
         repeat (OUT#_spectrum,_nn_k,
-          draw(d#OUT#_params,
+          draw(batch_d#OUT#_params,
             OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth,OUT#_spectrum*OUT#_padded_spectrum,
             correlate(crop(d#OUT#_prestrided,
                            OUT#_width_stride_x,OUT#_height_stride_y,OUT#_depth_stride_z,OUT#_spectrum,
@@ -33008,12 +33007,12 @@ nn_lib :
                       -OUT#_padded_shrink_stride_x,-OUT#_padded_shrink_stride_y,-OUT#_padded_shrink_stride_z,
                       OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth),
             0,0,0,_nn_k*OUT#_padded_spectrum,
-            OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth,OUT#_padded_spectrum);
+            OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth,OUT#_padded_spectrum,-1);
         );
       ):( # Grouped convolution: output channel _nn_k only sees the input channels of its group
         repeat (OUT#_spectrum,_nn_k,
           _nn_g = int(_nn_k/OUT#_out_group);  # Group of output channel _nn_k.
-          draw(d#OUT#_params,
+          draw(batch_d#OUT#_params,
             OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth,OUT#_spectrum*OUT#_in_group,
             correlate(crop(d#OUT#_prestrided,
                            OUT#_width_stride_x,OUT#_height_stride_y,OUT#_depth_stride_z,OUT#_spectrum,
@@ -33028,10 +33027,9 @@ nn_lib :
                       -OUT#_padded_shrink_stride_x,-OUT#_padded_shrink_stride_y,-OUT#_padded_shrink_stride_z,
                       OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth),
             0,0,0,_nn_k*OUT#_in_group,
-            OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth,OUT#_in_group);
+            OUT#_kernel_width,OUT#_kernel_height,OUT#_kernel_depth,OUT#_in_group,-1);
         );
       );
-      batch_d#OUT#_params+=d#OUT#_params;
     );
 
     nn_conv_end_backward(OUT) = (
@@ -33199,11 +33197,10 @@ nn_lib :
       # Compute dLOSS/dweights.
       # Output channel _nn_k only sees the input channels of its own group.
       const OUT#_dkc = OUT#_dilation*OUT#_kernel_center;
-      d#OUT#_params = vector(#size(OUT#_params));
 
       OUT#_groups_c==1?( # Standard convolution: no slicing of vectors
         repeat (OUT#_spectrum,_nn_k,
-          draw(d#OUT#_params,
+          draw(batch_d#OUT#_params,
             OUT#_kernel_size,OUT#_kernel_size,1,OUT#_spectrum*OUT#_padded_spectrum,
             correlate(crop(d#OUT#_prestrided,
                            OUT#_width_stride,OUT#_height_stride,OUT#_depth,OUT#_spectrum,
@@ -33218,12 +33215,12 @@ nn_lib :
                        -OUT#_padded_shrink_stride,-OUT#_padded_shrink_stride,0,
                        OUT#_kernel_size,OUT#_kernel_size,1),
             0,0,0,_nn_k*OUT#_padded_spectrum,
-            OUT#_kernel_size,OUT#_kernel_size,1,OUT#_padded_spectrum);
+            OUT#_kernel_size,OUT#_kernel_size,1,OUT#_padded_spectrum,-1);
         );
       ):( # Grouped convolution: output channel _nn_k only sees the input channels of its group
         repeat (OUT#_spectrum,_nn_k,
           _nn_g = int(_nn_k/OUT#_out_group);  # Group of output channel _nn_k.
-          draw(d#OUT#_params,
+          draw(batch_d#OUT#_params,
             OUT#_kernel_size,OUT#_kernel_size,1,OUT#_spectrum*OUT#_in_group,
             correlate(crop(d#OUT#_prestrided,
                            OUT#_width_stride,OUT#_height_stride,OUT#_depth,OUT#_spectrum,
@@ -33238,10 +33235,9 @@ nn_lib :
                        -OUT#_padded_shrink_stride,-OUT#_padded_shrink_stride,0,
                        OUT#_kernel_size,OUT#_kernel_size,1),
             0,0,0,_nn_k*OUT#_in_group,
-            OUT#_kernel_size,OUT#_kernel_size,1,OUT#_in_group);
+            OUT#_kernel_size,OUT#_kernel_size,1,OUT#_in_group,-1);
         );
       );
-      batch_d#OUT#_params+=d#OUT#_params;
     );
 
     nn_conv2d_end_backward(OUT) = (
@@ -33410,11 +33406,10 @@ nn_lib :
       # Compute dLOSS/dweights.
       # Output channel _nn_k only sees the input channels of its own group.
       const OUT#_dkc = OUT#_dilation*OUT#_kernel_center;
-      d#OUT#_params = vector(#size(OUT#_params));
 
       OUT#_groups_c==1?( # Standard convolution: no slicing of vectors
         repeat (OUT#_spectrum,_nn_k,
-          draw(d#OUT#_params,
+          draw(batch_d#OUT#_params,
             OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size,OUT#_spectrum*OUT#_padded_spectrum,
             correlate(crop(d#OUT#_prestrided,
                            OUT#_width_stride,OUT#_height_stride,OUT#_depth_stride,OUT#_spectrum,
@@ -33429,12 +33424,12 @@ nn_lib :
                       -OUT#_padded_shrink_stride,-OUT#_padded_shrink_stride,-OUT#_padded_shrink_stride,
                       OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size),
             0,0,0,_nn_k*OUT#_padded_spectrum,
-            OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size,OUT#_padded_spectrum);
+            OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size,OUT#_padded_spectrum,-1);
         );
       ):( # Grouped convolution: output channel _nn_k only sees the input channels of its group
         repeat (OUT#_spectrum,_nn_k,
           _nn_g = int(_nn_k/OUT#_out_group);  # Group of output channel _nn_k.
-          draw(d#OUT#_params,
+          draw(batch_d#OUT#_params,
             OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size,OUT#_spectrum*OUT#_in_group,
             correlate(crop(d#OUT#_prestrided,
                            OUT#_width_stride,OUT#_height_stride,OUT#_depth_stride,OUT#_spectrum,
@@ -33449,10 +33444,9 @@ nn_lib :
                       -OUT#_padded_shrink_stride,-OUT#_padded_shrink_stride,-OUT#_padded_shrink_stride,
                       OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size),
             0,0,0,_nn_k*OUT#_in_group,
-            OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size,OUT#_in_group);
+            OUT#_kernel_size,OUT#_kernel_size,OUT#_kernel_size,OUT#_in_group,-1);
         );
       );
-      batch_d#OUT#_params+=d#OUT#_params;
     );
 
     nn_conv3d_end_backward(OUT) = (
