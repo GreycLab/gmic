@@ -33573,16 +33573,19 @@ nn_lib :
       const OUT#_dropout_mc = axes&8?1:OUT#_spectrum;
       const OUT#_dropout_nbvalues = OUT#_dropout_mw*OUT#_dropout_mh*OUT#_dropout_md*OUT#_dropout_mc;
       OUT#_dropout_rate?(OUT#_dropout_values = vector(##OUT#_dropout_nbvalues));
+      const OUT#_dropout_fact = 1/(1 - OUT#_dropout_rate);
+      const OUT#_dropout_is_resize = OUT#_dropout_mw!=OUT#_width || OUT#_dropout_mh!=OUT#_height ||
+                                     OUT#_dropout_md!=OUT#_depth || OUT#_dropout_mc!=OUT#_spectrum;
     );
 
     nn_dropout_forward(OUT,IN) = (
       OUT#_dropout_rate?(
-        fill(OUT#_dropout_values,u>=OUT#_dropout_rate);
-        OUT#_dropout_fact = 1/(1 - OUT#_dropout_rate);
-        OUT#_dropout_mask = resize(OUT#_dropout_values,
-                                   OUT#_dropout_mw,OUT#_dropout_mh,OUT#_dropout_md,OUT#_dropout_mc,
-                                   OUT#_width,OUT#_height,OUT#_depth,OUT#_spectrum,1);
-        OUT#_dropout_mask*=OUT#_dropout_fact;
+        fill(OUT#_dropout_values,(u>=OUT#_dropout_rate)*OUT#_dropout_fact);
+        OUT#_dropout_is_resize?(
+          OUT#_dropout_mask = resize(OUT#_dropout_values,
+                                     OUT#_dropout_mw,OUT#_dropout_mh,OUT#_dropout_md,OUT#_dropout_mc,
+                                     OUT#_width,OUT#_height,OUT#_depth,OUT#_spectrum,1);
+        ):ref(OUT#_dropout_values,OUT#_dropout_mask);
         OUT# = IN#*OUT#_dropout_mask;
       ):(
         ref(IN#,OUT#);
