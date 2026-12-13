@@ -37969,6 +37969,11 @@ nn_trainer : check "isvarname(['$1']) && # out
   s,c= repeat narg($default_scheduler_params) { s.=$c${arg0\ $>,$s_scheduler_params}={$nout,_i(1+$>,2)} c=", " }
   s_scheduler_params=$s
 
+  if '$scheduler'=='constant' =[$nout] {$nout,_i(1,1)},1 # Force new LR value
+  elif '$scheduler'=='adaptive'
+    if {$nout,i>0} =[$nout] {$nout,cut(i[1],i(1,2),i(2,2))},1 fi
+  fi
+
   e[^-1] "[nn_lib] Add trainer '"$out"' for loss '"$nloss"' in network '"$net"', with '"$optimizer"' optimizer "\
          ($s_optimizer_params)" and '"$scheduler"' scheduler "($s_scheduler_params)"."
 
