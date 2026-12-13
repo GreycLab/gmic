@@ -8,7 +8,7 @@
 
 ## Command Pipeline
 5. Whitespace separates pipeline items. Never put spaces in argument lists or variable assignments (`var=3`, not `var = 3`). Enclose arguments containing spaces (e.g., strings) in double quotes.
-6. Variable substitutions (`$var`, `${var}`) and math evaluations (`{expr}`) are **not** expanded inside double-quoted strings (only command arguments such as `$1`, `$2`, `$*` are). Concatenate unquoted substitutions with quoted literal fragments instead (e.g., `echo $nb_iter" iterations"` or `echo "Iter "$i": "{_$val}`, not `echo "$nb_iter iterations"`).
+6. Variable substitutions (`$var`, `${var}`) and math evaluations (`{expr}`) are **not** expanded inside double-quoted strings (only command arguments such as `$1`, `$2`, `$*` are). Leave `$var` and `{expr}` unquoted and concatenate them with quoted literal fragments instead (e.g., `echo $nb_iter" iterations"`, not `echo "$nb_iter iterations"`). Moreover, if `$var` contains spaces, leaving it unquoted (e.g., `echo $var`) will **not** split the pipeline item: spaces inside `$var` are automatically preserved within that single argument.
 7. Use `foreach { ... }` to process each image individually instead of `repeat $! l[$>] ... done done`.
 8. Prefix a command with `+` to append its output as a new image (`+mirror[0] x`). Clone an existing image using `[n]` (index or name); the `dup` command does not exist.
 9. Do not wrap Boolean expressions in `{}` inside control statements (`if round(x)>=pi`, not `if {round(x)>=pi}`).
