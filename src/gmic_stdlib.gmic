@@ -32330,28 +32330,33 @@ nn_lib :
     );
 
     nn_trainer_update(T,L,O,S) = (
-      i[##T#_ind,5] = isfinite(i[##T#_ind,2])?L# - i[##T#_ind,2]:0; i[##T#_ind,2] = L#; # loss
-      L#<i[##T#_ind,3]?(i[##T#_ind,3] = L#; i[##T#_ind,6] = nn_iteration); # New best loss
-      T#_sig = i[##T#_ind,4]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
-      L#<T#_sig?(i[##T#_ind,4] = L#; i[##T#_ind,7] = nn_iteration); # New significant loss
+      i[##T#_ind,5] = isfinite(L#) && isfinite(i[##T#_ind,2])?L# - i[##T#_ind,2]:0;
+      i[##T#_ind,2] = L#; # loss
+      isfinite(L#)?(
+        L#<i[##T#_ind,3]?(i[##T#_ind,3] = L#; i[##T#_ind,6] = nn_iteration); # New best loss
+        T#_sig = i[##T#_ind,4]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
+        L#<T#_sig?(i[##T#_ind,4] = L#; i[##T#_ind,7] = nn_iteration); # New significant loss
 
-      T#_loss = isfinite(i[##T#_ind,8])?lerp(L#,i[##T#_ind,8],0.9):L#; # Short-term loss
-      i[##T#_ind,11] = isfinite(i[##T#_ind,8])?(T#_loss - i[##T#_ind,8]):0; i[##T#_ind,8] = T#_loss;
-      T#_loss<i[##T#_ind,9]?(i[##T#_ind,9] = T#_loss; i[##T#_ind,12] = nn_iteration); # New best short-term loss
-      T#_sig = i[##T#_ind,10]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
-      T#_loss<T#_sig?(i[##T#_ind,10] = T#_loss; i[##T#_ind,13] = nn_iteration); # New significant short-term loss
+        T#_loss = isfinite(i[##T#_ind,8])?lerp(L#,i[##T#_ind,8],0.9):L#; # Short-term loss
+        i[##T#_ind,11] = isfinite(i[##T#_ind,8])?(T#_loss - i[##T#_ind,8]):0; i[##T#_ind,8] = T#_loss;
+        T#_loss<i[##T#_ind,9]?(i[##T#_ind,9] = T#_loss; i[##T#_ind,12] = nn_iteration); # New best short-term loss
+        T#_sig = i[##T#_ind,10]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
+        T#_loss<T#_sig?(i[##T#_ind,10] = T#_loss; i[##T#_ind,13] = nn_iteration); # New significant short-term loss
 
-      T#_loss = isfinite(i[##T#_ind,14])?lerp(L#,i[##T#_ind,14],0.95):L#; # Mid-term loss
-      i[##T#_ind,17] = isfinite(i[##T#_ind,14])?(T#_loss - i[##T#_ind,14]):0; i[##T#_ind,14] = T#_loss;
-      T#_loss<i[##T#_ind,15]?(i[##T#_ind,15] = T#_loss; i[##T#_ind,18] = nn_iteration); # New best mid-term loss
-      T#_sig = i[##T#_ind,16]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
-      T#_loss<T#_sig?(i[##T#_ind,16] = T#_loss; i[##T#_ind,19] = nn_iteration); # New significant mid-term loss
+        T#_loss = isfinite(i[##T#_ind,14])?lerp(L#,i[##T#_ind,14],0.95):L#; # Mid-term loss
+        i[##T#_ind,17] = isfinite(i[##T#_ind,14])?(T#_loss - i[##T#_ind,14]):0; i[##T#_ind,14] = T#_loss;
+        T#_loss<i[##T#_ind,15]?(i[##T#_ind,15] = T#_loss; i[##T#_ind,18] = nn_iteration); # New best mid-term loss
+        T#_sig = i[##T#_ind,16]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
+        T#_loss<T#_sig?(i[##T#_ind,16] = T#_loss; i[##T#_ind,19] = nn_iteration); # New significant mid-term loss
 
-      T#_loss = isfinite(i[##T#_ind,20])?lerp(L#,i[##T#_ind,20],0.99):L#; # Long-term loss
-      i[##T#_ind,23] = isfinite(i[##T#_ind,20])?(T#_loss - i[##T#_ind,20]):0; i[##T#_ind,20] = T#_loss;
-      T#_loss<i[##T#_ind,21]?(i[##T#_ind,21] = T#_loss; i[##T#_ind,24] = nn_iteration); # New best long-term loss
-      T#_sig = i[##T#_ind,22]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
-      T#_loss<T#_sig?(i[##T#_ind,22] = T#_loss; i[##T#_ind,25] = nn_iteration); # New significant long-term loss
+        T#_loss = isfinite(i[##T#_ind,20])?lerp(L#,i[##T#_ind,20],0.99):L#; # Long-term loss
+        i[##T#_ind,23] = isfinite(i[##T#_ind,20])?(T#_loss - i[##T#_ind,20]):0; i[##T#_ind,20] = T#_loss;
+        T#_loss<i[##T#_ind,21]?(i[##T#_ind,21] = T#_loss; i[##T#_ind,24] = nn_iteration); # New best long-term loss
+        T#_sig = i[##T#_ind,22]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
+        T#_loss<T#_sig?(i[##T#_ind,22] = T#_loss; i[##T#_ind,25] = nn_iteration); # New significant long-term loss
+      ):(
+        i[##T#_ind,11] = i[##T#_ind,17] = i[##T#_ind,23] = 0;
+      );
 
       nn_scheduler_#S#_update(#T);
       i[##T#_ind,0] = ++nn_iteration;
@@ -32479,7 +32484,6 @@ nn_lib :
       const T#_rel_threshold = 5e-4;
       const T#_k_sem = 2;
       const T#_max_window_scale = 4;
-      const T#_div_cooldown = 30;
 
       _nn_factor = i(##T#_ind,10,2);
       _nn_factor<=0?(_nn_factor = 1);
@@ -32543,7 +32547,7 @@ nn_lib :
         _nn_best = i(##T#_ind,14,2,0,0);
         _nn_std_ref = i(##T#_ind,17,2,0,0);
 
-        # Divergence guard: drop LR on spikes, with cooldown if divergence persists.
+        # Divergence guard: drop LR at most once per spike episode.
         _nn_ref = _nn_has_best?_nn_best:i[##T#_ind,21];
         _nn_excess = i[##T#_ind,8] - _nn_ref;
         _nn_thr = max(nn_eps,0.5*abs(_nn_ref),_nn_has_best?5*_nn_std_ref:0);
@@ -32551,9 +32555,7 @@ nn_lib :
         isfinite(_nn_excess)?(
           _nn_excess<0.5*_nn_thr?(_nn_in_div = i(##T#_ind,19,2,0,0) = 0);
         );
-        _nn_div_trigger = isfinite(_nn_excess) && _nn_excess>_nn_thr && _nn_factor>T#_lr_factor_min && (
-          !_nn_in_div || ((nn_iteration - i(##T#_ind,18,2,0,0))>=T#_div_cooldown && i[##T#_ind,11]>=0)
-        );
+        _nn_div_trigger = !_nn_in_div && isfinite(_nn_excess) && _nn_excess>_nn_thr && _nn_factor>T#_lr_factor_min;
         _nn_div_trigger?(
           i(##T#_ind,19,2,0,0) = 1;
           _nn_scheduler_adaptive_drop(#T);
@@ -37961,7 +37963,7 @@ nn_transpose : check "isvarname(['$1']) && # out
 #@cli : 'adaptive': ( lr_factor_min,nb_warmup_iterations,nb_window_iterations,patience,factor_down ).
 #@cli : For 'adaptive', 'lr_factor_min' (in ]0,1]) is a multiplicative factor applied to the optimizer \
 # 'learning_rate'. 'nb_warmup_iterations' (>=0) is the number of linear warmup steps. \
-# 'nb_window_iterations' (>=1) is the base window size (scaled up automatically as LR decreases). \
+# 'nb_window_iterations' (>=10) is the base window size (scaled up automatically as LR decreases). \
 # 'patience' (>=1) is the number of consecutive non-improving windows before multiplying the LR \
 # by 'factor_down' (in ]0,1[).
 #@cli : Default values: 'optimizer=adam', 'optimizer_params=(default)', \
@@ -38038,7 +38040,7 @@ nn_trainer : check "isvarname(['$1']) && # out
   =[$nout] {"indexof('"$optimizer"','adam','adamax','rmsprop','sgd')"},0,1
   if isin('$optimizer','sgd')
     s_optimizer_params=learning_rate,momentum,weight_decay,clip_gradient_min,clip_gradient_max
-    default_optimizer_params=5e-2,0.9,1e-3,0,10
+    default_optimizer_params=1e-2,0.9,1e-3,0,10
   elif '$optimizer'=='rmsprop'
     s_optimizer_params=learning_rate,momentum,beta,weight_decay,clip_gradient_min,clip_gradient_max
     default_optimizer_params=5e-4,0.9,0.99,1e-3,0,10
@@ -38068,11 +38070,11 @@ nn_trainer : check "isvarname(['$1']) && # out
   if narg($default_scheduler_params) eval "copy(i(#$nout_ind,1,2),["$default_scheduler_params"])" fi
   if narg($scheduler_params) eval "copy(i(#$nout_ind,1,2),["$scheduler_params"])" fi
   if '$scheduler'=='adaptive'
-    if !{$nout,"inrange(i(1,2),0,1,0,1) && isint(i(2,2),0) && isint(i(3,2),1) && "\
+    if !{$nout,"inrange(i(1,2),0,1,0,1) && isint(i(2,2),0) && isint(i(3,2),10) && "\
                "isint(i(4,2),1) && inrange(i(5,2),0,1,0,0)"}
       error[0--3] "Command '$0', trainer '"$nout"': Invalid 'adaptive' scheduler parameters ("\
                   {$nout,[i(1,2),i(2,2),i(3,2),i(4,2),i(5,2)]}"). Constraints: lr_factor_min in ]0,1], "\
-                  "nb_warmup_iterations>=0, nb_window_iterations>=1, patience>=1, factor_down in ]0,1[."
+                  "nb_warmup_iterations>=0, nb_window_iterations>=10, patience>=1, factor_down in ]0,1[."
     fi
   fi
   s,c= repeat narg($default_scheduler_params) { s.=$c${arg0\ $>,$s_scheduler_params}={$nout,_i(1+$>,2)} c=", " }
