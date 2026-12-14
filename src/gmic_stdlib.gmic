@@ -32429,13 +32429,15 @@ nn_lib :
       nn_weight_decay = i(##T#_ind,4,1);
       nn_clip_gradient_min = i(##T#_ind,5,1);
       nn_clip_gradient_max = i(##T#_ind,6,1);
+
+      nn_rmsprop_alpha_t = sqrt(1 - nn_rmsprop_beta^(nn_iteration + 1));
     );
 
     nn_optimizer_rmsprop_update(P,weight_decay) = (
       nn_optimizer_clip_gradient(#P);
-      d#P#_m = lerp(batch_d#P,d#P#_m,nn_momentum);
       d#P#_m2 = lerp(batch_d#P^2,d#P#_m2,nn_rmsprop_beta);
-      P#-=nn_learning_rate*d#P#_m/(sqrt(d#P#_m2) + nn_eps);
+      d#P#_m = lerp(nn_rmsprop_alpha_t*batch_d#P/(sqrt(d#P#_m2) + nn_eps),d#P#_m,nn_momentum);
+      P#-=nn_learning_rate*d#P#_m;
       weight_decay>0?(P#-=(nn_learning_rate*weight_decay)*P#);
     );
 
@@ -37943,13 +37945,13 @@ nn_trainer : check "isvarname(['$1']) && # out
   =[$nout] {"indexof('"$optimizer"','adam','adamax','rmsprop','sgd')"},0,1
   if isin('$optimizer','sgd')
     s_optimizer_params=learning_rate,momentum,weight_decay,clip_gradient_min,clip_gradient_max
-    default_optimizer_params=5e-4,0.9,1e-4,0,10
+    default_optimizer_params=1e-2,0.9,1e-3,0,10
   elif '$optimizer'=='rmsprop'
     s_optimizer_params=learning_rate,momentum,beta,weight_decay,clip_gradient_min,clip_gradient_max
-    default_optimizer_params=5e-4,0.9,0.9,1e-4,0,10
+    default_optimizer_params=5e-4,0.9,0.99,1e-3,0,10
   elif isin('$optimizer','adam','adamax')
     s_optimizer_params=learning_rate,beta1,beta2,weight_decay,clip_gradient_min,clip_gradient_max
-    default_optimizer_params=5e-4,0.9,0.999,1e-4,0,10
+    default_optimizer_params=5e-4,0.9,0.999,1e-3,0,10
   fi
   if narg($default_optimizer_params) eval "copy(i(#$nout_ind,1,1),["$default_optimizer_params"])" fi
   if narg($optimizer_params) eval "copy(i(#$nout_ind,1,1),["$optimizer_params"])" fi
@@ -37962,7 +37964,7 @@ nn_trainer : check "isvarname(['$1']) && # out
   elif '$scheduler'=='adaptive'
     s_scheduler_params=lr_min,lr_max,nb_warmup_iterations,nb_cooldown_iterations,patience_down,factor_down,\
                        patience_up,factor_up
-    default_scheduler_params=1e-5,1e-3,500,200,500,0.5,1000,2
+    default_scheduler_params=1e-5,5e-4,500,200,1000,0.5,2000,2
   fi
   if narg($default_scheduler_params) eval "copy(i(#$nout_ind,1,2),["$default_scheduler_params"])" fi
   if narg($scheduler_params) eval "copy(i(#$nout_ind,1,2),["$scheduler_params"])" fi
