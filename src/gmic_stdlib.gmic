@@ -32470,37 +32470,45 @@ nn_lib :
     # Adaptive.
     #----------
     nn_scheduler_adaptive_init(T) = (
-      T#_lr_min = i(##T#_ind,1,2);
-      T#_lr_max = i(##T#_ind,2,2);
+      T#_lr_base = i(##T#_ind,1,1);
+      T#_lr_factor_min = T#_lr_base*i(##T#_ind,1,2);
+      T#_lr_factor_max = T#_lr_base*i(##T#_ind,2,2);
       T#_nb_warmup_iterations = i(##T#_ind,3,2);
       T#_nb_cooldown_iterations = i(##T#_ind,4,2);
       T#_patience_down = i(##T#_ind,5,2);
       T#_factor_down = i(##T#_ind,6,2);
       T#_patience_up = i(##T#_ind,7,2);
       T#_factor_up = i(##T#_ind,8,2);
-      !nn_iteration?(i[##T#_ind,1] = T#_nb_warmup_iterations>0?T#_lr_min:T#_lr_max);
-
-      # Note : i(##T#_ind,9,2) is used to store last iteration where a lr change occurred.
+      !nn_iteration?(i[##T#_ind,1] = T#_nb_warmup_iterations>0?T#_lr_factor_min:T#_lr_factor_max);
     );
 
     nn_scheduler_adaptive_update(T) = (
 
       # Warmup phase.
       nn_iteration<T#_nb_warmup_iterations?(
-        i[##T#_ind,1] = lerp(T#_lr_min,T#_lr_max,(nn_iteration + 1)/T#_nb_warmup_iterations);
+        i[##T#_ind,1] = lerp(T#_lr_factor_min,T#_lr_factor_max,(nn_iteration + 1)/T#_nb_warmup_iterations);
+        i(##T#_ind,9,2) = nn_iteration;
 
       # Check that cooldown passed.
       ):nn_iteration>i(##T#_ind,9,2) + T#_nb_cooldown_iterations?(
 
-        # Test for LR down : Short-term loss has not improved for a long time?
-        nn_iteration - max(i[##T#_ind,13],i(##T#_ind,9,2))>T#_patience_down && i[##T#_ind,11]>=0?(
-          i[##T#_ind,1] = cut(T#_factor_down*i[##T#_ind,1],T#_lr_min,T#_lr_max);
-          i(##T#_ind,9,2) = nn_iteration;
+        # Test for LR down : Mid-term loss has not improved for a long time?
+        T#_factor_down<1 &&
+        nn_iteration - max(i[##T#_ind,19],i(##T#_ind,9,2))>T#_patience_down && i[##T#_ind,17]>=0?(
+          _nn_new_lr = cut(T#_factor_down*i[##T#_ind,1],T#_lr_factor_min,T#_lr_factor_max);
+          _nn_new_lr!=i[##T#_ind,1]?(
+            i[##T#_ind,1] = _nn_new_lr;
+            i(##T#_ind,9,2) = nn_iteration;
+          );
 
         # Test for LR up : Negative long-term variation?
-        ):nn_iteration - max(i[##T#_ind,25],i(##T#_ind,9,2))>T#_patience_up && i[##T#_ind,23]<0?(
-          i[##T#_ind,1] = cut(T#_factor_up*i[##T#_ind,1],T#_lr_min,T#_lr_max);
-          i(##T#_ind,9,2) = nn_iteration;
+        ):T#_factor_up>1 &&
+          nn_iteration - max(i[##T#_ind,25],i(##T#_ind,9,2))>T#_patience_up && i[##T#_ind,23]<0?(
+          _nn_new_lr = cut(T#_factor_up*i[##T#_ind,1],T#_lr_factor_min,T#_lr_factor_max);
+          _nn_new_lr!=i[##T#_ind,1]?(
+            i[##T#_ind,1] = _nn_new_lr;
+            i(##T#_ind,9,2) = nn_iteration;
+          );
         );
       );
     );
@@ -37872,15 +37880,19 @@ nn_transpose : check "isvarname(['$1']) && # out
 #@cli : 'sgd': ( learning_rate,momentum,weight_decay,clip_gradient_min,clip_gradient_max ).
 #@cli : - Value of 'scheduler_params' depends on the chosen scheduler:
 #@cli : 'constant': (none).
-#@cli : 'adaptive': ( lr_min,lr_max,nb_warmup_iterations,nb_cooldown_iterations,patience_down,factor_down,\
-# patience_up,factor_up ).
+#@cli : 'adaptive': ( lr_factor_min,lr_factor_max,nb_warmup_iterations,nb_cooldown_iterations,patience_down,\
+# factor_down,patience_up,factor_up ).
+#@cli : For 'adaptive', 'lr_factor_min' and 'lr_factor_max' are multiplicative factors applied to the \
+# optimizer 'learning_rate' (so the effective bounds are 'lr_factor_min*learning_rate' and \
+# 'lr_factor_max*learning_rate'). Automatic LR reduction is disabled if 'factor_down>=1', \
+# and automatic LR increase is disabled if 'factor_up<=1'.
 #@cli : Default values: 'optimizer=adam', 'optimizer_params=(default)', \
-# 'scheduler=constant' and 'scheduler_params=(default)'.
+# 'scheduler=adaptive' and 'scheduler_params=(default)'.
 nn_trainer : check "isvarname(['$1']) && # out
                     (s2 = ['$2']; s2=='.' || isvarname(s2)) && # in
                     (s3 = ['${3=adam}']; isvarname(s3) &&
                      isin(s3,'adam','adamax','rmsprop','sgd')) && # optimizer
-                    (s5 = ['${5=constant}']; isvarname(s5) && # scheduler
+                    (s5 = ['${5=adaptive}']; isvarname(s5) && # scheduler
                       isin(s5,'constant','adaptive'))
                     "
              skip "${4=},${6=}"
@@ -37962,9 +37974,9 @@ nn_trainer : check "isvarname(['$1']) && # out
   if '$scheduler'=='constant'
     s_scheduler_params,default_scheduler_params=
   elif '$scheduler'=='adaptive'
-    s_scheduler_params=lr_min,lr_max,nb_warmup_iterations,nb_cooldown_iterations,patience_down,factor_down,\
-                       patience_up,factor_up
-    default_scheduler_params=1e-5,5e-4,500,200,1000,0.5,2000,2
+    s_scheduler_params=lr_factor_min,lr_factor_max,nb_warmup_iterations,nb_cooldown_iterations,\
+                       patience_down,factor_down,patience_up,factor_up
+    default_scheduler_params=0.01,1,200,200,1000,0.5,1000,1
   fi
   if narg($default_scheduler_params) eval "copy(i(#$nout_ind,1,2),["$default_scheduler_params"])" fi
   if narg($scheduler_params) eval "copy(i(#$nout_ind,1,2),["$scheduler_params"])" fi
@@ -37973,7 +37985,7 @@ nn_trainer : check "isvarname(['$1']) && # out
 
   if ['$scheduler']=='constant' =[$nout] {$nout,_i(1,1)},1 # Force new LR value
   elif ['$scheduler']=='adaptive'
-    if {$nout,i>0} =[$nout] {$nout,cut(i[1],i(1,2),i(2,2))},1 fi
+    if {$nout,i>0} =[$nout] {$nout,cut(i[1],i(1,1)*i(1,2),i(1,1)*i(2,2))},1 fi
   fi
 
   e[^-1] "[nn_lib] Add trainer '"$out"' for loss '"$nloss"' in network '"$net"', with '"$optimizer"' optimizer "\
