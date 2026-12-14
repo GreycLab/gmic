@@ -32476,9 +32476,10 @@ nn_lib :
       T#_nb_window_iterations = i(##T#_ind,3,2);
       T#_patience = max(1,round(i(##T#_ind,4,2)));
       T#_factor_down = i(##T#_ind,5,2);
-      const T#_rel_threshold = 1e-3;
+      const T#_rel_threshold = 5e-4;
       const T#_k_sem = 2;
-      const T#_max_window_scale = 5;
+      const T#_max_window_scale = 4;
+      const T#_div_cooldown = 30;
 
       _nn_factor = i(##T#_ind,10,2);
       _nn_factor<=0?(_nn_factor = 1);
@@ -32497,8 +32498,10 @@ nn_lib :
       _nn_factor>T#_lr_factor_min?(
         _nn_factor = max(T#_lr_factor_min,_nn_factor*T#_factor_down);
         i(##T#_ind,10,2,0,0) = _nn_factor;
-        i(##T#_ind,17,2,0,0) = 1;            # skip
-        i(##T#_ind,19,2,0,0) = nn_iteration; # last_change
+        i(##T#_ind,18,2,0,0) = nn_iteration; # last_change
+        i(##T#_ind,20,2,0,0) = 0;            # converged_count
+      ):(
+        i(##T#_ind,20,2,0,0)+=1;             # converged_count
       );
       i(##T#_ind,16,2,0,0) = 0;              # bad
       i(##T#_ind,11,2,0,0) = 0;              # n
@@ -32511,7 +32514,8 @@ nn_lib :
 
       # Note: Row 2 columns [10..20] store internal scheduler state:
       #       [10]:factor, [11]:n, [12]:mean, [13]:M2, [14]:best, [15]:has_best,
-      #       [16]:bad, [17]:skip, [18]:std_ref, [19]:last_change, [20]:in_divergence.
+      #       [16]:bad, [17]:std_ref, [18]:last_change, [19]:in_divergence,
+      #       [20]:converged_count.
       _nn_L = i[##T#_ind,2];
 
       # Warmup phase (no statistics accumulated).
@@ -32537,24 +32541,29 @@ nn_lib :
         _nn_W = round(T#_nb_window_iterations*min(T#_max_window_scale,1/sqrt(_nn_factor)));
         _nn_has_best = i(##T#_ind,15,2,0,0);
         _nn_best = i(##T#_ind,14,2,0,0);
-        _nn_std_ref = i(##T#_ind,18,2,0,0);
+        _nn_std_ref = i(##T#_ind,17,2,0,0);
 
-        # Divergence guard: at most one LR drop per divergence episode.
+        # Divergence guard: drop LR on spikes, with cooldown if divergence persists.
         _nn_ref = _nn_has_best?_nn_best:i[##T#_ind,21];
         _nn_excess = i[##T#_ind,8] - _nn_ref;
         _nn_thr = max(nn_eps,0.5*abs(_nn_ref),_nn_has_best?5*_nn_std_ref:0);
-        _nn_excess<0.5*_nn_thr?(i(##T#_ind,20,2,0,0) = 0);
-        _nn_excess>_nn_thr && !i(##T#_ind,20,2,0,0)?(
-          i(##T#_ind,20,2,0,0) = 1;
+        _nn_in_div = i(##T#_ind,19,2,0,0);
+        isfinite(_nn_excess)?(
+          _nn_excess<0.5*_nn_thr?(_nn_in_div = i(##T#_ind,19,2,0,0) = 0);
+        );
+        _nn_div_trigger = isfinite(_nn_excess) && _nn_excess>_nn_thr && _nn_factor>T#_lr_factor_min && (
+          !_nn_in_div || ((nn_iteration - i(##T#_ind,18,2,0,0))>=T#_div_cooldown && i[##T#_ind,11]>=0)
+        );
+        _nn_div_trigger?(
+          i(##T#_ind,19,2,0,0) = 1;
           _nn_scheduler_adaptive_drop(#T);
 
         # End of window.
         ):_nn_n>=_nn_W?(
-          _nn_std = sqrt(max(0,_nn_M2)/(_nn_n - 1));
+          _nn_std = _nn_n>1?sqrt(max(0,_nn_M2)/(_nn_n - 1)):0;
           _nn_sem = _nn_std/sqrt(_nn_n);
           _nn_margin = max(T#_rel_threshold*abs(_nn_best),T#_k_sem*_nn_sem);
           _nn_bad = i(##T#_ind,16,2,0,0);
-          _nn_skip = i(##T#_ind,17,2,0,0);
 
           !_nn_has_best?(
             i(##T#_ind,14,2,0,0) = _nn_mean; # best
@@ -32562,12 +32571,12 @@ nn_lib :
           ):_nn_mean<(_nn_best - _nn_margin)?(
             i(##T#_ind,14,2,0,0) = _nn_mean; # best
             _nn_bad = 0;
-          ):!_nn_skip?(
+            i(##T#_ind,20,2,0,0) = 0;        # converged_count
+          ):(
             ++_nn_bad;
           );
 
-          i(##T#_ind,18,2,0,0) = _nn_std;    # std_ref
-          i(##T#_ind,17,2,0,0) = max(0,_nn_skip - 1);
+          i(##T#_ind,17,2,0,0) = _nn_std;    # std_ref
           i(##T#_ind,16,2,0,0) = _nn_bad;
 
           _nn_bad>=T#_patience?(
@@ -38009,7 +38018,8 @@ nn_trainer : check "isvarname(['$1']) && # out
   #   scheduler_ind={ 0:constant | 1:adaptive }, scheduler_params...
   #   (for 'adaptive', columns [10..20] store internal state:
   #    [10]:factor, [11]:n, [12]:mean, [13]:M2, [14]:best, [15]:has_best,
-  #    [16]:bad, [17]:skip, [18]:std_ref, [19]:last_change, [20]:in_divergence)
+  #    [16]:bad, [17]:std_ref, [18]:last_change, [19]:in_divergence,
+  #    [20]:converged_count)
   if isint(${$nout})
     if {$nout,[w,h,d,s]!=[26,3,1,1]}
       error[0--4] "Command '$0': Image ["$nout"] has incorrect size ("{$nout,[w,h,d,s]}"), "\
@@ -38028,7 +38038,7 @@ nn_trainer : check "isvarname(['$1']) && # out
   =[$nout] {"indexof('"$optimizer"','adam','adamax','rmsprop','sgd')"},0,1
   if isin('$optimizer','sgd')
     s_optimizer_params=learning_rate,momentum,weight_decay,clip_gradient_min,clip_gradient_max
-    default_optimizer_params=1e-2,0.9,1e-3,0,10
+    default_optimizer_params=5e-2,0.9,1e-3,0,10
   elif '$optimizer'=='rmsprop'
     s_optimizer_params=learning_rate,momentum,beta,weight_decay,clip_gradient_min,clip_gradient_max
     default_optimizer_params=5e-4,0.9,0.99,1e-3,0,10
