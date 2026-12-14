@@ -37949,10 +37949,10 @@ nn_transpose : check "isvarname(['$1']) && # out
 #@cli : 'sgd': ( learning_rate,momentum,weight_decay,clip_gradient_min,clip_gradient_max ).
 #@cli : - Value of 'scheduler_params' depends on the chosen scheduler:
 #@cli : 'constant': (none).
-#@cli : 'adaptive': ( lr_factor_min,lr_factor_max,nb_warmup_iterations,nb_window_iterations,patience,factor_down ).
-#@cli : For 'adaptive', 'lr_factor_min' (in ]0,1]) and 'lr_factor_max' (>=1) are multiplicative factors \
-# applied to the optimizer 'learning_rate'. 'nb_warmup_iterations' (>0) is the number of linear warmup steps. \
-# 'nb_window_iterations' (>0) is the base window size (scaled up automatically as LR decreases). \
+#@cli : 'adaptive': ( lr_factor_min,nb_warmup_iterations,nb_window_iterations,patience,factor_down ).
+#@cli : For 'adaptive', 'lr_factor_min' (in ]0,1]) is a multiplicative factor applied to the optimizer \
+# 'learning_rate'. 'nb_warmup_iterations' (>=0) is the number of linear warmup steps. \
+# 'nb_window_iterations' (>=1) is the base window size (scaled up automatically as LR decreases). \
 # 'patience' (>=1) is the number of consecutive non-improving windows before multiplying the LR \
 # by 'factor_down' (in ]0,1[).
 #@cli : Default values: 'optimizer=adam', 'optimizer_params=(default)', \
@@ -38007,10 +38007,9 @@ nn_trainer : check "isvarname(['$1']) && # out
   #   optimizer_ind={ 0:adam | 1:adamax | 2:rmsprop | 3:sgd }, optimizer_params...;
   #
   #   scheduler_ind={ 0:constant | 1:adaptive }, scheduler_params...
-  #   (for 'adaptive', columns [10..22] store internal state:
+  #   (for 'adaptive', columns [10..20] store internal state:
   #    [10]:factor, [11]:n, [12]:mean, [13]:M2, [14]:best, [15]:has_best,
-  #    [16]:bad, [17]:good, [18]:skip, [19]:raised, [20]:std_ref, [21]:last_change,
-  #    [22]:in_divergence)
+  #    [16]:bad, [17]:skip, [18]:std_ref, [19]:last_change, [20]:in_divergence)
   if isint(${$nout})
     if {$nout,[w,h,d,s]!=[26,3,1,1]}
       error[0--4] "Command '$0': Image ["$nout"] has incorrect size ("{$nout,[w,h,d,s]}"), "\
@@ -38059,11 +38058,11 @@ nn_trainer : check "isvarname(['$1']) && # out
   if narg($default_scheduler_params) eval "copy(i(#$nout_ind,1,2),["$default_scheduler_params"])" fi
   if narg($scheduler_params) eval "copy(i(#$nout_ind,1,2),["$scheduler_params"])" fi
   if '$scheduler'=='adaptive'
-    if !{$nout,"inrange(i(1,2),0,1,0,1) && isint(i(2,2),0) && isint(i(3,2),200) && "\
+    if !{$nout,"inrange(i(1,2),0,1,0,1) && isint(i(2,2),0) && isint(i(3,2),1) && "\
                "isint(i(4,2),1) && inrange(i(5,2),0,1,0,0)"}
       error[0--3] "Command '$0', trainer '"$nout"': Invalid 'adaptive' scheduler parameters ("\
                   {$nout,[i(1,2),i(2,2),i(3,2),i(4,2),i(5,2)]}"). Constraints: lr_factor_min in ]0,1], "\
-                  "nb_warmup_iterations>=0, nb_window_iterations>=200, patience>=1, factor_down in ]0,1[."
+                  "nb_warmup_iterations>=0, nb_window_iterations>=1, patience>=1, factor_down in ]0,1[."
     fi
   fi
   s,c= repeat narg($default_scheduler_params) { s.=$c${arg0\ $>,$s_scheduler_params}={$nout,_i(1+$>,2)} c=", " }
