@@ -32472,40 +32472,35 @@ nn_lib :
     nn_scheduler_adaptive_init(T) = (
       T#_lr_base = i(##T#_ind,1,1);
       T#_lr_factor_min = i(##T#_ind,1,2);
-      T#_lr_factor_max = i(##T#_ind,2,2);
-      T#_nb_warmup_iterations = i(##T#_ind,3,2);
-      T#_nb_window_iterations = i(##T#_ind,4,2);
-      T#_patience = max(1,round(i(##T#_ind,5,2)));
-      T#_factor_down = i(##T#_ind,6,2);
-      T#_rel_threshold = 1e-3;
-      T#_k_sem = 2;
-      T#_factor_up = 1.2;
-      T#_nb_good_for_up = 5;
-      T#_max_window_scale = 10;
+      T#_nb_warmup_iterations = i(##T#_ind,2,2);
+      T#_nb_window_iterations = i(##T#_ind,3,2);
+      T#_patience = max(1,round(i(##T#_ind,4,2)));
+      T#_factor_down = i(##T#_ind,5,2);
+      const T#_rel_threshold = 1e-3;
+      const T#_k_sem = 2;
+      const T#_max_window_scale = 10;
 
       _nn_factor = i(##T#_ind,10,2);
       _nn_factor<=0?(_nn_factor = 1);
-      _nn_factor = cut(_nn_factor,T#_lr_factor_min,T#_lr_factor_max);
+      _nn_factor = cut(_nn_factor,T#_lr_factor_min,1);
       i(##T#_ind,10,2) = _nn_factor;
 
       i[##T#_ind,1] = nn_iteration<T#_nb_warmup_iterations?(
-        T#_lr_base*(nn_iteration + 1)/T#_nb_warmup_iterations
+        T#_lr_base*(nn_iteration + 1)/T#_nb_warmup_iterations;
       ):(
-        T#_lr_base*_nn_factor
+        T#_lr_base*_nn_factor;
       );
     );
 
     _nn_scheduler_adaptive_drop(T) = (
-      _nn_factor = i(##T#_ind,10,2,0,0); # Don't forget ending ',0,0' because here 'z' or 'c' may be !=0 !
+      _nn_factor = i(##T#_ind,10,2,0,0);
       _nn_factor>T#_lr_factor_min?(
         _nn_factor = max(T#_lr_factor_min,_nn_factor*T#_factor_down);
         i(##T#_ind,10,2,0,0) = _nn_factor;
-        i(##T#_ind,18,2,0,0) = 1;            # skip
-        i(##T#_ind,21,2,0,0) = nn_iteration; # last_change
+        i(##T#_ind,17,2,0,0) = 1;            # skip
+        i(##T#_ind,19,2,0,0) = nn_iteration; # last_change
       );
       i(##T#_ind,16,2,0,0) = 0;              # bad
-      i(##T#_ind,17,2,0,0) = 0;              # good
-      i(##T#_ind,19,2,0,0) = 0;              # raised
       i(##T#_ind,11,2,0,0) = 0;              # n
       i(##T#_ind,12,2,0,0) = 0;              # mean
       i(##T#_ind,13,2,0,0) = 0;              # M2
@@ -32514,10 +32509,9 @@ nn_lib :
 
     nn_scheduler_adaptive_update(T) = (
 
-      # Note: Row 2 columns [10..22] store internal scheduler state:
+      # Note: Row 2 columns [10..20] store internal scheduler state:
       #       [10]:factor, [11]:n, [12]:mean, [13]:M2, [14]:best, [15]:has_best,
-      #       [16]:bad, [17]:good, [18]:skip, [19]:raised, [20]:std_ref, [21]:last_change,
-      #       [22]:in_divergence.
+      #       [16]:bad, [17]:skip, [18]:std_ref, [19]:last_change, [20]:in_divergence.
       _nn_L = i[##T#_ind,2];
 
       # Warmup phase (no statistics accumulated).
@@ -32540,18 +32534,18 @@ nn_lib :
         i(##T#_ind,13,2,0,0) = _nn_M2;
 
         _nn_factor = i(##T#_ind,10,2,0,0);
-        _nn_W = round(T#_nb_window_iterations*min(T#_max_window_scale,1/sqrt(min(1,_nn_factor))));
+        _nn_W = round(T#_nb_window_iterations*min(T#_max_window_scale,1/sqrt(_nn_factor)));
         _nn_has_best = i(##T#_ind,15,2,0,0);
         _nn_best = i(##T#_ind,14,2,0,0);
-        _nn_std_ref = i(##T#_ind,20,2,0,0);
+        _nn_std_ref = i(##T#_ind,18,2,0,0);
 
         # Divergence guard: at most one LR drop per divergence episode.
         _nn_ref = _nn_has_best?_nn_best:i[##T#_ind,21];
         _nn_excess = i[##T#_ind,8] - _nn_ref;
         _nn_thr = max(nn_eps,0.5*abs(_nn_ref),_nn_has_best?5*_nn_std_ref:0);
-        _nn_excess<0.5*_nn_thr?(i(##T#_ind,22,2,0,0) = 0);
-        _nn_excess>_nn_thr && !i(##T#_ind,22,2,0,0)?(
-          i(##T#_ind,22,2,0,0) = 1;
+        _nn_excess<0.5*_nn_thr?(i(##T#_ind,20,2,0,0) = 0);
+        _nn_excess>_nn_thr && !i(##T#_ind,20,2,0,0)?(
+          i(##T#_ind,20,2,0,0) = 1;
           _nn_scheduler_adaptive_drop(#T);
 
         # End of window.
@@ -32560,49 +32554,28 @@ nn_lib :
           _nn_sem = _nn_std/sqrt(_nn_n);
           _nn_margin = max(T#_rel_threshold*abs(_nn_best),T#_k_sem*_nn_sem);
           _nn_bad = i(##T#_ind,16,2,0,0);
-          _nn_good = i(##T#_ind,17,2,0,0);
-          _nn_skip = i(##T#_ind,18,2,0,0);
-          _nn_raised = i(##T#_ind,19,2,0,0);
-          _nn_next_skip = max(0,_nn_skip - 1);
+          _nn_skip = i(##T#_ind,17,2,0,0);
 
           !_nn_has_best?(
             i(##T#_ind,14,2,0,0) = _nn_mean; # best
             i(##T#_ind,15,2,0,0) = 1;        # has_best
-          ):_nn_raised && _nn_mean>(_nn_best + _nn_margin)?(
-            _nn_factor = max(T#_lr_factor_min,_nn_factor/T#_factor_up);
-            i(##T#_ind,10,2,0,0) = _nn_factor;
-            _nn_next_skip = 1;
-            _nn_bad = 0;
-            _nn_good = 0;
-            i(##T#_ind,21,2,0,0) = nn_iteration; # last_change
           ):_nn_mean<(_nn_best - _nn_margin)?(
             i(##T#_ind,14,2,0,0) = _nn_mean; # best
-            ++_nn_good;
             _nn_bad = 0;
           ):!_nn_skip?(
             ++_nn_bad;
-            _nn_good = 0;
           );
 
-          i(##T#_ind,20,2,0,0) = _nn_std;    # std_ref
-          i(##T#_ind,19,2,0,0) = 0;          # raised
-          i(##T#_ind,18,2,0,0) = _nn_next_skip;
+          i(##T#_ind,18,2,0,0) = _nn_std;    # std_ref
+          i(##T#_ind,17,2,0,0) = max(0,_nn_skip - 1);
           i(##T#_ind,16,2,0,0) = _nn_bad;
-          i(##T#_ind,17,2,0,0) = _nn_good;
 
           _nn_bad>=T#_patience?(
             _nn_scheduler_adaptive_drop(#T);
           ):(
-            T#_lr_factor_max>1 && _nn_good>=T#_nb_good_for_up && _nn_factor<T#_lr_factor_max?(
-              _nn_factor = min(T#_lr_factor_max,_nn_factor*T#_factor_up);
-              i(##T#_ind,10,2,0,0) = _nn_factor;
-              i(##T#_ind,19,2,0,0) = 1;          # raised
-              i(##T#_ind,17,2,0,0) = 0;          # good
-              i(##T#_ind,21,2,0,0) = nn_iteration; # last_change
-            );
-            i(##T#_ind,11,2,0,0) = 0;            # n
-            i(##T#_ind,12,2,0,0) = 0;            # mean
-            i(##T#_ind,13,2,0,0) = 0;            # M2
+            i(##T#_ind,11,2,0,0) = 0;        # n
+            i(##T#_ind,12,2,0,0) = 0;        # mean
+            i(##T#_ind,13,2,0,0) = 0;        # M2
             i[##T#_ind,1] = T#_lr_base*_nn_factor;
           );
         );
@@ -38076,8 +38049,8 @@ nn_trainer : check "isvarname(['$1']) && # out
       error[0--3] "Command '$0', trainer '"$nout"': Constant scheduler does not accept parameters."
     fi
   elif '$scheduler'=='adaptive'
-    s_scheduler_params=lr_factor_min,lr_factor_max,nb_warmup_iterations,nb_window_iterations,patience,factor_down
-    default_scheduler_params=0.001,1,150,200,4,0.5
+    s_scheduler_params=lr_factor_min,nb_warmup_iterations,nb_window_iterations,patience,factor_down
+    default_scheduler_params=0.01,500,1000,4,0.5
     if narg($scheduler_params)>narg($default_scheduler_params)
       error[0--3] "Command '$0', trainer '"$nout"': Too many parameters ("{narg($scheduler_params)}" > "\
                   {narg($default_scheduler_params)}") for 'adaptive' scheduler."
@@ -38086,12 +38059,11 @@ nn_trainer : check "isvarname(['$1']) && # out
   if narg($default_scheduler_params) eval "copy(i(#$nout_ind,1,2),["$default_scheduler_params"])" fi
   if narg($scheduler_params) eval "copy(i(#$nout_ind,1,2),["$scheduler_params"])" fi
   if '$scheduler'=='adaptive'
-    if !{$nout,"inrange(i(1,2),0,1,0,1) && i(2,2)>=1 && isint(i(3,2),0) && isint(i(4,2),1) && "\
-               "isint(i(5,2),1) && inrange(i(6,2),0,1,0,0)"}
+    if !{$nout,"inrange(i(1,2),0,1,0,1) && isint(i(2,2),0) && isint(i(3,2),200) && "\
+               "isint(i(4,2),1) && inrange(i(5,2),0,1,0,0)"}
       error[0--3] "Command '$0', trainer '"$nout"': Invalid 'adaptive' scheduler parameters ("\
-                  {$nout,[i(1,2),i(2,2),i(3,2),i(4,2),i(5,2),i(6,2)]}"). Constraints: lr_factor_min in ]0,1], "\
-                  "lr_factor_max>=1, nb_warmup_iterations>=0, nb_window_iterations>=1, patience>=1, "\
-                  "factor_down in ]0,1[."
+                  {$nout,[i(1,2),i(2,2),i(3,2),i(4,2),i(5,2)]}"). Constraints: lr_factor_min in ]0,1], "\
+                  "nb_warmup_iterations>=0, nb_window_iterations>=200, patience>=1, factor_down in ]0,1[."
     fi
   fi
   s,c= repeat narg($default_scheduler_params) { s.=$c${arg0\ $>,$s_scheduler_params}={$nout,_i(1+$>,2)} c=", " }
@@ -38100,7 +38072,7 @@ nn_trainer : check "isvarname(['$1']) && # out
   if ['$scheduler']=='constant' =[$nout] {$nout,_i(1,1)},1 # Force new LR value
   elif ['$scheduler']=='adaptive'
     if {$nout,i>0}
-      =[$nout] {$nout,i<i(3,2)?i(1,1)*(i+1)/i(3,2):i(1,1)*(i(10,2)>0?cut(i(10,2),i(1,2),i(2,2)):1)},1
+      =[$nout] {$nout,i<i(2,2)?i(1,1)*(i+1)/i(2,2):i(1,1)*(i(10,2)>0?cut(i(10,2),i(1,2),1):1)},1
     fi
   fi
 
