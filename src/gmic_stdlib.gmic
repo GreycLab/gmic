@@ -49994,8 +49994,9 @@ gui_download_all_data : check "isbool(${1=0})"
   # Predefined styles for Stylize filter.
   l[] { repeat inf { _fx_stylize $> rm } onfail rm }
 
-  # Denoising CNN.
+  # Denoising CNN and U-Net.
   l[] { input_cached gmic_denoise_cnn.gmz rm onfail rm }
+  l[] { input_cached gmic_denoise_unet.gmz rm onfail rm }
 
   # Scale2x CNN.
   l[] { input_cached gmic_scale2x_cnn.gmz rm onfail rm }
@@ -72086,6 +72087,7 @@ fx_deinterlace :
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
 # Removes noise using a Convolutional Neural Network.
 #@gui : "}, sep = separator()
+#@gui : Model = choice{"ResNet","U-Net (HQ But Slower)"}
 #@gui : Automatic Noise Level Estimation = bool(1)
 #@gui : Noise Level (%) = float(50,0,100)_1
 #@gui : Opacity (%) = float(100,0,100)
@@ -72095,28 +72097,29 @@ fx_deinterlace :
 #@gui : Update Neural Network = button()
 #@gui : sep = separator()
 #@gui : note = note{"<small>
-#@gui : <b><span color="#EE5500">Note:</span></b> This filter uses a convolutional neural network (CNN)
+#@gui : <b><span color="#EE5500">Note:</span></b> This filter uses convolutional neural networks (CNN)
 #@gui : to denoise images. This filter does not take advantage of GPU computing, so expect it to be quite slow
 #@gui : if you don't have many CPU cores available.
 #@gui : </small>"}
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2025/10/13</i>.</small>")
 fx_denoise :
-  if $6 l[] {
+  if $7 l[] {
     delete ${-path_cache}gmic_denoise_cnn.gmz
+    delete ${-path_cache}gmic_denoise_unet.gmz
     input_cached gmic_denoise_cnn.gmz,2 rm
+    input_cached gmic_denoise_unet.gmz,2 rm
   } fi
-  repeat $4 {
-    +denoise_cnn {$1?0:max(1,$2/2)},64
-    blend alpha,$3%
-  }
+  if $1 repeat $5 { +denoise_unet {$2?0:max(1,$3/2)} blend alpha,$4% } # Unet
+  else repeat $5 { +denoise_cnn {$2?0:max(1,$3/2)},64 blend alpha,$4% } # ResNet
+  fi
 
 fx_denoise_preview :
   foreach {
     r {min(w,256)},{min(h,256)},1,100%,0,0,0.5,0.5
-    if $5 fx_denoise $* fi
+    if $6 fx_denoise $* fi
   }
-  u "{}{}_"{$1?1:2}"{}{}{}{0}"
+  u "{}{}{}_"{$2?1:2}"{}{}{}{0}"
 
 #@gui Inpaint [Holes] : fx_inpaint_holes, fx_inpaint_holes(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
