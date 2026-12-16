@@ -20812,7 +20812,6 @@ denoise_haar : check "${1=1.4}>=0 && isint(${2=0},0) && isint(${3=10},1)"
 denoise_cnn : check "${1=0}>=0 && isint(${2=64},1)"
   s0,s1="noise level $1","automatic noise level estimation"
   e[^-1] "Denoise image$? using a convolutional neural network, with "${s{!$1}}" and patch size $2."
-  N=$!
   if !0${_is_denoise_cnn} l[] {
     input_cached gmic_denoise_cnn.gmz
     store _denoise_cnn _is_denoise_cnn=1
@@ -20892,6 +20891,50 @@ denoise_patchpca : check "${1=1.8} && $1>=0 && isint(${2=7},1) && isint(${3=11},
     0);0"
     max[weights] 0.01 /[aggreg,weights] k[aggreg] => $nm
   }
+
+#@cli denoise_unet : _noise_level>=0
+#@cli : Denoise selected color image(s) using a U-Net model.
+#@cli : If '_noise_level==0', noise standard deviation is estimated a priori (Laplacian MAD).
+#@cli : Default values: 'noise_level=0'.
+denoise_unet : check "${1=0}>=0" skip "${2=0},${3=8},${4=50}"
+  s0,s1="noise level $1","automatic noise level estimation"
+  e[^-1] "Denoise image$? using a U-Net, with "${s{!$1}}" and patch size $2."
+  noise_level,overlap,max_noise_level=$1,8,50
+  if !0${_is_denoise_unet} l[] {
+    input_cached gmic_denoise_unet.gmz
+    store _denoise_unet _is_denoise_unet=1
+    onfail error[0--5] "Command '$0': Unable to load network file 'gmic_denoise_unet.gmz'."
+  } fi
+  l[] { $_denoise_unet run {t} rm }
+  patch_size:=[${_denoise_IN_size}][0]
+
+  foreach { split_opacity l[0] {
+    slices 50% w,h,s:=w,h,s to_rgb
+
+    # Estimate noise level.
+    if !$noise_level
+      (1,-2,1;-2,4,-2;1,-2,1)
+      +convolve[0] [-1] abs.
+      noise_level:=min($max_noise_level,1.4826*ic/6)
+      rm[-2,-1]
+    else
+      noise_level:=min($max_noise_level,$noise_level)
+    fi
+    nl:=$noise_level/$max_noise_level
+
+    # Prepare input image.
+    /[0] 255 img2patches[0] $patch_size,$overlap,3
+
+    # Parallel inference across all tiles.
+    $_denoise_unet
+    1,1,{0,d},1,:${-nn_lib}"
+      IN = crop(#0,0,0,z,$patch_size,$patch_size,1);
+      NL = [ $nl, sqrt($nl), $nl^2, sin(0.5*pi*$nl) ];
+      "${_denoise_forward}"
+      !t?critical(run('progress ',100*z*n/d));
+      draw(#0,cut(denoise_OUT,0,1),0,0,z,$patch_size,$patch_size,1)" rm.
+    k[0] patches2img $w,$h,$overlap,30% * 255 c 0,255
+  } r[0] $w,$h,1,$s a c }
 
 #@cli deriche : std_deviation[%]>=0,order={ 0 | 1 | 2 },axis={ x | y | z | c },_boundary_conditions : (+)
 #@cli : Apply Deriche recursive filter on selected images, along specified axis and with
@@ -32330,28 +32373,33 @@ nn_lib :
     );
 
     nn_trainer_update(T,L,O,S) = (
-      i[##T#_ind,5] = nn_iteration?L# - i[##T#_ind,2]:0; i[##T#_ind,2] = L#; # loss
-      L#<i[##T#_ind,3]?(i[##T#_ind,3] = L#; i[##T#_ind,6] = nn_iteration); # New best loss
-      T#_sig = i[##T#_ind,4]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
-      L#<T#_sig?(i[##T#_ind,4] = L#; i[##T#_ind,7] = nn_iteration); # New significant loss
+      i[##T#_ind,5] = isfinite(L#) && isfinite(i[##T#_ind,2])?L# - i[##T#_ind,2]:0;
+      i[##T#_ind,2] = L#; # loss
+      isfinite(L#)?(
+        L#<i[##T#_ind,3]?(i[##T#_ind,3] = L#; i[##T#_ind,6] = nn_iteration); # New best loss
+        T#_sig = i[##T#_ind,4]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
+        L#<T#_sig?(i[##T#_ind,4] = L#; i[##T#_ind,7] = nn_iteration); # New significant loss
 
-      T#_loss = nn_iteration?lerp(L#,i[##T#_ind,8],0.9):L#; # Short-term loss
-      i[##T#_ind,11] = nn_iteration?(T#_loss - i[##T#_ind,8]):0; i[##T#_ind,8] = T#_loss;
-      T#_loss<i[##T#_ind,9]?(i[##T#_ind,9] = T#_loss; i[##T#_ind,12] = nn_iteration); # New best short-term loss
-      T#_sig = i[##T#_ind,10]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
-      T#_loss<T#_sig?(i[##T#_ind,10] = T#_loss; i[##T#_ind,13] = nn_iteration); # New significant short-term loss
+        T#_loss = isfinite(i[##T#_ind,8])?lerp(L#,i[##T#_ind,8],0.9):L#; # Short-term loss
+        i[##T#_ind,11] = isfinite(i[##T#_ind,8])?(T#_loss - i[##T#_ind,8]):0; i[##T#_ind,8] = T#_loss;
+        T#_loss<i[##T#_ind,9]?(i[##T#_ind,9] = T#_loss; i[##T#_ind,12] = nn_iteration); # New best short-term loss
+        T#_sig = i[##T#_ind,10]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
+        T#_loss<T#_sig?(i[##T#_ind,10] = T#_loss; i[##T#_ind,13] = nn_iteration); # New significant short-term loss
 
-      T#_loss = nn_iteration?lerp(L#,i[##T#_ind,14],0.95):L#; # Mid-term loss
-      i[##T#_ind,17] = nn_iteration?(T#_loss - i[##T#_ind,14]):0; i[##T#_ind,14] = T#_loss;
-      T#_loss<i[##T#_ind,15]?(i[##T#_ind,15] = T#_loss; i[##T#_ind,18] = nn_iteration); # New best mid-term loss
-      T#_sig = i[##T#_ind,16]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
-      T#_loss<T#_sig?(i[##T#_ind,16] = T#_loss; i[##T#_ind,19] = nn_iteration); # New significant mid-term loss
+        T#_loss = isfinite(i[##T#_ind,14])?lerp(L#,i[##T#_ind,14],0.95):L#; # Mid-term loss
+        i[##T#_ind,17] = isfinite(i[##T#_ind,14])?(T#_loss - i[##T#_ind,14]):0; i[##T#_ind,14] = T#_loss;
+        T#_loss<i[##T#_ind,15]?(i[##T#_ind,15] = T#_loss; i[##T#_ind,18] = nn_iteration); # New best mid-term loss
+        T#_sig = i[##T#_ind,16]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
+        T#_loss<T#_sig?(i[##T#_ind,16] = T#_loss; i[##T#_ind,19] = nn_iteration); # New significant mid-term loss
 
-      T#_loss = nn_iteration?lerp(L#,i[##T#_ind,20],0.99):L#; # Long-term loss
-      i[##T#_ind,23] = nn_iteration?(T#_loss - i[##T#_ind,20]):0; i[##T#_ind,20] = T#_loss;
-      T#_loss<i[##T#_ind,21]?(i[##T#_ind,21] = T#_loss; i[##T#_ind,24] = nn_iteration); # New best long-term loss
-      T#_sig = i[##T#_ind,22]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
-      T#_loss<T#_sig?(i[##T#_ind,22] = T#_loss; i[##T#_ind,25] = nn_iteration); # New significant long-term loss
+        T#_loss = isfinite(i[##T#_ind,20])?lerp(L#,i[##T#_ind,20],0.99):L#; # Long-term loss
+        i[##T#_ind,23] = isfinite(i[##T#_ind,20])?(T#_loss - i[##T#_ind,20]):0; i[##T#_ind,20] = T#_loss;
+        T#_loss<i[##T#_ind,21]?(i[##T#_ind,21] = T#_loss; i[##T#_ind,24] = nn_iteration); # New best long-term loss
+        T#_sig = i[##T#_ind,22]; T#_sig = isinf(T#_sig)?inf:T#_sig - T#_loss_eps*abs(T#_sig);
+        T#_loss<T#_sig?(i[##T#_ind,22] = T#_loss; i[##T#_ind,25] = nn_iteration); # New significant long-term loss
+      ):(
+        i[##T#_ind,11] = i[##T#_ind,17] = i[##T#_ind,23] = 0;
+      );
 
       nn_scheduler_#S#_update(#T);
       i[##T#_ind,0] = ++nn_iteration;
@@ -32429,13 +32477,15 @@ nn_lib :
       nn_weight_decay = i(##T#_ind,4,1);
       nn_clip_gradient_min = i(##T#_ind,5,1);
       nn_clip_gradient_max = i(##T#_ind,6,1);
+
+      nn_rmsprop_alpha_t = sqrt(1 - nn_rmsprop_beta^(nn_iteration + 1));
     );
 
     nn_optimizer_rmsprop_update(P,weight_decay) = (
       nn_optimizer_clip_gradient(#P);
-      d#P#_m = lerp(batch_d#P,d#P#_m,nn_momentum);
       d#P#_m2 = lerp(batch_d#P^2,d#P#_m2,nn_rmsprop_beta);
-      P#-=nn_learning_rate*d#P#_m/(sqrt(d#P#_m2) + nn_eps);
+      d#P#_m = lerp(nn_rmsprop_alpha_t*batch_d#P/(sqrt(d#P#_m2) + nn_eps),d#P#_m,nn_momentum);
+      P#-=nn_learning_rate*d#P#_m;
       weight_decay>0?(P#-=(nn_learning_rate*weight_decay)*P#);
     );
 
@@ -32468,37 +32518,120 @@ nn_lib :
     # Adaptive.
     #----------
     nn_scheduler_adaptive_init(T) = (
-      T#_lr_min = i(##T#_ind,1,2);
-      T#_lr_max = i(##T#_ind,2,2);
-      T#_nb_warmup_iterations = i(##T#_ind,3,2);
-      T#_nb_cooldown_iterations = i(##T#_ind,4,2);
-      T#_patience_down = i(##T#_ind,5,2);
-      T#_factor_down = i(##T#_ind,6,2);
-      T#_patience_up = i(##T#_ind,7,2);
-      T#_factor_up = i(##T#_ind,8,2);
-      !nn_iteration?(i[##T#_ind,1] = T#_nb_warmup_iterations>0?T#_lr_min:T#_lr_max);
+      T#_lr_base = i(##T#_ind,1,1);
+      T#_lr_factor_min = i(##T#_ind,1,2);
+      T#_nb_warmup_iterations = i(##T#_ind,2,2);
+      T#_nb_window_iterations = i(##T#_ind,3,2);
+      T#_patience = max(1,round(i(##T#_ind,4,2)));
+      T#_factor_down = i(##T#_ind,5,2);
+      const T#_rel_threshold = 5e-4;
+      const T#_k_sem = 2;
+      const T#_max_window_scale = 4;
 
-      # Note : i(##T#_ind,9,2) is used to store last iteration where a lr change occurred.
+      _nn_factor = i(##T#_ind,10,2);
+      _nn_factor<=0?(_nn_factor = 1);
+      _nn_factor = cut(_nn_factor,T#_lr_factor_min,1);
+      i(##T#_ind,10,2) = _nn_factor;
+
+      i[##T#_ind,1] = nn_iteration<T#_nb_warmup_iterations?(
+        T#_lr_base*(nn_iteration + 1)/T#_nb_warmup_iterations;
+      ):(
+        T#_lr_base*_nn_factor;
+      );
+    );
+
+    _nn_scheduler_adaptive_drop(T) = (
+      _nn_factor = i(##T#_ind,10,2,0,0);
+      _nn_factor>T#_lr_factor_min?(
+        _nn_factor = max(T#_lr_factor_min,_nn_factor*T#_factor_down);
+        i(##T#_ind,10,2,0,0) = _nn_factor;
+        i(##T#_ind,18,2,0,0) = nn_iteration; # last_change
+        i(##T#_ind,20,2,0,0) = 0;            # converged_count
+      ):(
+        i(##T#_ind,20,2,0,0)+=1;             # converged_count
+      );
+      i(##T#_ind,16,2,0,0) = 0;              # bad
+      i(##T#_ind,11,2,0,0) = 0;              # n
+      i(##T#_ind,12,2,0,0) = 0;              # mean
+      i(##T#_ind,13,2,0,0) = 0;              # M2
+      i[##T#_ind,1] = T#_lr_base*_nn_factor;
     );
 
     nn_scheduler_adaptive_update(T) = (
 
-      # Warmup phase.
+      # Note: Row 2 columns [10..20] store internal scheduler state:
+      #       [10]:factor, [11]:n, [12]:mean, [13]:M2, [14]:best, [15]:has_best,
+      #       [16]:bad, [17]:std_ref, [18]:last_change, [19]:in_divergence,
+      #       [20]:converged_count.
+      _nn_L = i[##T#_ind,2];
+
+      # Warmup phase (no statistics accumulated).
       nn_iteration<T#_nb_warmup_iterations?(
-        i[##T#_ind,1] = lerp(T#_lr_min,T#_lr_max,(nn_iteration + 1)/T#_nb_warmup_iterations);
+        i[##T#_ind,1] = T#_lr_base*min(1,(nn_iteration + 2)/T#_nb_warmup_iterations);
 
-      # Check that cooldown passed.
-      ):nn_iteration>i(##T#_ind,9,2) + T#_nb_cooldown_iterations?(
+      # Do not pollute state with NaN or Inf losses.
+      ):!isfinite(_nn_L)?(
+        0;
 
-        # Test for LR down : Short-term loss has not improved for a long time?
-        nn_iteration - max(i[##T#_ind,13],i(##T#_ind,9,2))>T#_patience_down && i[##T#_ind,11]>=0?(
-          i[##T#_ind,1] = cut(T#_factor_down*i[##T#_ind,1],T#_lr_min,T#_lr_max);
-          i(##T#_ind,9,2) = nn_iteration;
+      ):(
+        # Online Welford update.
+        _nn_n = i(##T#_ind,11,2,0,0) + 1;
+        _nn_mean = i(##T#_ind,12,2,0,0);
+        _nn_delta = _nn_L - _nn_mean;
+        _nn_mean+=_nn_delta/_nn_n;
+        _nn_M2 = i(##T#_ind,13,2,0,0) + _nn_delta*(_nn_L - _nn_mean);
+        i(##T#_ind,11,2,0,0) = _nn_n;
+        i(##T#_ind,12,2,0,0) = _nn_mean;
+        i(##T#_ind,13,2,0,0) = _nn_M2;
 
-        # Test for LR up : Negative long-term variation?
-        ):nn_iteration - max(i[##T#_ind,25],i(##T#_ind,9,2))>T#_patience_up && i[##T#_ind,23]<0?(
-          i[##T#_ind,1] = cut(T#_factor_up*i[##T#_ind,1],T#_lr_min,T#_lr_max);
-          i(##T#_ind,9,2) = nn_iteration;
+        _nn_factor = i(##T#_ind,10,2,0,0);
+        _nn_W = round(T#_nb_window_iterations*min(T#_max_window_scale,1/sqrt(_nn_factor)));
+        _nn_has_best = i(##T#_ind,15,2,0,0);
+        _nn_best = i(##T#_ind,14,2,0,0);
+        _nn_std_ref = i(##T#_ind,17,2,0,0);
+
+        # Divergence guard: drop LR at most once per spike episode.
+        _nn_ref = _nn_has_best?_nn_best:i[##T#_ind,21];
+        _nn_excess = i[##T#_ind,8] - _nn_ref;
+        _nn_thr = max(nn_eps,0.5*abs(_nn_ref),_nn_has_best?5*_nn_std_ref:0);
+        _nn_in_div = i(##T#_ind,19,2,0,0);
+        isfinite(_nn_excess)?(
+          _nn_excess<0.5*_nn_thr?(_nn_in_div = i(##T#_ind,19,2,0,0) = 0);
+        );
+        _nn_div_trigger = !_nn_in_div && isfinite(_nn_excess) && _nn_excess>_nn_thr && _nn_factor>T#_lr_factor_min;
+        _nn_div_trigger?(
+          i(##T#_ind,19,2,0,0) = 1;
+          _nn_scheduler_adaptive_drop(#T);
+
+        # End of window.
+        ):_nn_n>=_nn_W?(
+          _nn_std = _nn_n>1?sqrt(max(0,_nn_M2)/(_nn_n - 1)):0;
+          _nn_sem = _nn_std/sqrt(_nn_n);
+          _nn_margin = max(T#_rel_threshold*abs(_nn_best),T#_k_sem*_nn_sem);
+          _nn_bad = i(##T#_ind,16,2,0,0);
+
+          !_nn_has_best?(
+            i(##T#_ind,14,2,0,0) = _nn_mean; # best
+            i(##T#_ind,15,2,0,0) = 1;        # has_best
+          ):_nn_mean<(_nn_best - _nn_margin)?(
+            i(##T#_ind,14,2,0,0) = _nn_mean; # best
+            _nn_bad = 0;
+            i(##T#_ind,20,2,0,0) = 0;        # converged_count
+          ):(
+            ++_nn_bad;
+          );
+
+          i(##T#_ind,17,2,0,0) = _nn_std;    # std_ref
+          i(##T#_ind,16,2,0,0) = _nn_bad;
+
+          _nn_bad>=T#_patience?(
+            _nn_scheduler_adaptive_drop(#T);
+          ):(
+            i(##T#_ind,11,2,0,0) = 0;        # n
+            i(##T#_ind,12,2,0,0) = 0;        # mean
+            i(##T#_ind,13,2,0,0) = 0;        # M2
+            i[##T#_ind,1] = T#_lr_base*_nn_factor;
+          );
         );
       );
     );
@@ -37870,15 +38003,19 @@ nn_transpose : check "isvarname(['$1']) && # out
 #@cli : 'sgd': ( learning_rate,momentum,weight_decay,clip_gradient_min,clip_gradient_max ).
 #@cli : - Value of 'scheduler_params' depends on the chosen scheduler:
 #@cli : 'constant': (none).
-#@cli : 'adaptive': ( lr_min,lr_max,nb_warmup_iterations,nb_cooldown_iterations,patience_down,factor_down,\
-# patience_up,factor_up ).
+#@cli : 'adaptive': ( lr_factor_min,nb_warmup_iterations,nb_window_iterations,patience,factor_down ).
+#@cli : For 'adaptive', 'lr_factor_min' (in ]0,1]) is a multiplicative factor applied to the optimizer \
+# 'learning_rate'. 'nb_warmup_iterations' (>=0) is the number of linear warmup steps. \
+# 'nb_window_iterations' (>=10) is the base window size (scaled up automatically as LR decreases). \
+# 'patience' (>=1) is the number of consecutive non-improving windows before multiplying the LR \
+# by 'factor_down' (in ]0,1[).
 #@cli : Default values: 'optimizer=adam', 'optimizer_params=(default)', \
-# 'scheduler=constant' and 'scheduler_params=(default)'.
+# 'scheduler=adaptive' and 'scheduler_params=(default)'.
 nn_trainer : check "isvarname(['$1']) && # out
                     (s2 = ['$2']; s2=='.' || isvarname(s2)) && # in
                     (s3 = ['${3=adam}']; isvarname(s3) &&
                      isin(s3,'adam','adamax','rmsprop','sgd')) && # optimizer
-                    (s5 = ['${5=constant}']; isvarname(s5) && # scheduler
+                    (s5 = ['${5=adaptive}']; isvarname(s5) && # scheduler
                       isin(s5,'constant','adaptive'))
                     "
              skip "${4=},${6=}"
@@ -37919,12 +38056,15 @@ nn_trainer : check "isvarname(['$1']) && # out
   #   [22]: last_significantly_improved_loss_longterm
   #   [23]: variation_loss_longterm
   #   [24]: iteration_best_loss_longterm
-  #   [25]: iteration_last_significantly_improved_loss_longterm
+  #   [25]: iteration_last_significantly_improved_loss_longterm;
   #
   #   optimizer_ind={ 0:adam | 1:adamax | 2:rmsprop | 3:sgd }, optimizer_params...;
   #
   #   scheduler_ind={ 0:constant | 1:adaptive }, scheduler_params...
-  #
+  #   (for 'adaptive', columns [10..20] store internal state:
+  #    [10]:factor, [11]:n, [12]:mean, [13]:M2, [14]:best, [15]:has_best,
+  #    [16]:bad, [17]:std_ref, [18]:last_change, [19]:in_divergence,
+  #    [20]:converged_count)
   if isint(${$nout})
     if {$nout,[w,h,d,s]!=[26,3,1,1]}
       error[0--4] "Command '$0': Image ["$nout"] has incorrect size ("{$nout,[w,h,d,s]}"), "\
@@ -37943,13 +38083,13 @@ nn_trainer : check "isvarname(['$1']) && # out
   =[$nout] {"indexof('"$optimizer"','adam','adamax','rmsprop','sgd')"},0,1
   if isin('$optimizer','sgd')
     s_optimizer_params=learning_rate,momentum,weight_decay,clip_gradient_min,clip_gradient_max
-    default_optimizer_params=5e-4,0.9,0.05,0,inf
+    default_optimizer_params=1e-2,0.9,1e-3,0,10
   elif '$optimizer'=='rmsprop'
     s_optimizer_params=learning_rate,momentum,beta,weight_decay,clip_gradient_min,clip_gradient_max
-    default_optimizer_params=5e-4,0.9,0.9,0.05,0,inf
+    default_optimizer_params=5e-4,0.9,0.99,1e-3,0,10
   elif isin('$optimizer','adam','adamax')
     s_optimizer_params=learning_rate,beta1,beta2,weight_decay,clip_gradient_min,clip_gradient_max
-    default_optimizer_params=5e-4,0.9,0.999,0.05,0,inf
+    default_optimizer_params=5e-4,0.9,0.999,1e-3,0,10
   fi
   if narg($default_optimizer_params) eval "copy(i(#$nout_ind,1,1),["$default_optimizer_params"])" fi
   if narg($optimizer_params) eval "copy(i(#$nout_ind,1,1),["$optimizer_params"])" fi
@@ -37959,15 +38099,36 @@ nn_trainer : check "isvarname(['$1']) && # out
   =[$nout] {"s = ['"$scheduler"']; s=='constant'?0:1"},0,2
   if '$scheduler'=='constant'
     s_scheduler_params,default_scheduler_params=
+    if narg($scheduler_params)
+      error[0--3] "Command '$0', trainer '"$nout"': Constant scheduler does not accept parameters."
+    fi
   elif '$scheduler'=='adaptive'
-    s_scheduler_params=lr_min,lr_max,nb_warmup_iterations,nb_cooldown_iterations,patience_down,factor_down,\
-                       patience_up,factor_up
-    default_scheduler_params=1e-5,1e-3,500,200,500,0.5,1000,2
+    s_scheduler_params=lr_factor_min,nb_warmup_iterations,nb_window_iterations,patience,factor_down
+    default_scheduler_params=0.01,250,500,3,0.5
+    if narg($scheduler_params)>narg($default_scheduler_params)
+      error[0--3] "Command '$0', trainer '"$nout"': Too many parameters ("{narg($scheduler_params)}" > "\
+                  {narg($default_scheduler_params)}") for 'adaptive' scheduler."
+    fi
   fi
   if narg($default_scheduler_params) eval "copy(i(#$nout_ind,1,2),["$default_scheduler_params"])" fi
   if narg($scheduler_params) eval "copy(i(#$nout_ind,1,2),["$scheduler_params"])" fi
+  if '$scheduler'=='adaptive'
+    if !{$nout,"inrange(i(1,2),0,1,0,1) && isint(i(2,2),0) && isint(i(3,2),10) && "\
+               "isint(i(4,2),1) && inrange(i(5,2),0,1,0,0)"}
+      error[0--3] "Command '$0', trainer '"$nout"': Invalid 'adaptive' scheduler parameters ("\
+                  {$nout,[i(1,2),i(2,2),i(3,2),i(4,2),i(5,2)]}"). Constraints: lr_factor_min in ]0,1], "\
+                  "nb_warmup_iterations>=0, nb_window_iterations>=10, patience>=1, factor_down in ]0,1[."
+    fi
+  fi
   s,c= repeat narg($default_scheduler_params) { s.=$c${arg0\ $>,$s_scheduler_params}={$nout,_i(1+$>,2)} c=", " }
   s_scheduler_params=$s
+
+  if ['$scheduler']=='constant' =[$nout] {$nout,_i(1,1)},1 # Force new LR value
+  elif ['$scheduler']=='adaptive'
+    if {$nout,i>0}
+      =[$nout] {$nout,i<i(2,2)?i(1,1)*(i+1)/i(2,2):i(1,1)*(i(10,2)>0?cut(i(10,2),i(1,2),1):1)},1
+    fi
+  fi
 
   e[^-1] "[nn_lib] Add trainer '"$out"' for loss '"$nloss"' in network '"$net"', with '"$optimizer"' optimizer "\
          ($s_optimizer_params)" and '"$scheduler"' scheduler "($s_scheduler_params)"."
@@ -49833,8 +49994,9 @@ gui_download_all_data : check "isbool(${1=0})"
   # Predefined styles for Stylize filter.
   l[] { repeat inf { _fx_stylize $> rm } onfail rm }
 
-  # Denoising CNN.
+  # Denoising CNN and U-Net.
   l[] { input_cached gmic_denoise_cnn.gmz rm onfail rm }
+  l[] { input_cached gmic_denoise_unet.gmz rm onfail rm }
 
   # Scale2x CNN.
   l[] { input_cached gmic_scale2x_cnn.gmz rm onfail rm }
@@ -71925,6 +72087,7 @@ fx_deinterlace :
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
 # Removes noise using a Convolutional Neural Network.
 #@gui : "}, sep = separator()
+#@gui : Model = choice{"ResNet","U-Net (HQ But Slower)"}
 #@gui : Automatic Noise Level Estimation = bool(1)
 #@gui : Noise Level (%) = float(50,0,100)_1
 #@gui : Opacity (%) = float(100,0,100)
@@ -71934,28 +72097,29 @@ fx_deinterlace :
 #@gui : Update Neural Network = button()
 #@gui : sep = separator()
 #@gui : note = note{"<small>
-#@gui : <b><span color="#EE5500">Note:</span></b> This filter uses a convolutional neural network (CNN)
+#@gui : <b><span color="#EE5500">Note:</span></b> This filter uses convolutional neural networks (CNN)
 #@gui : to denoise images. This filter does not take advantage of GPU computing, so expect it to be quite slow
 #@gui : if you don't have many CPU cores available.
 #@gui : </small>"}
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2025/10/13</i>.</small>")
 fx_denoise :
-  if $6 l[] {
+  if $7 l[] {
     delete ${-path_cache}gmic_denoise_cnn.gmz
+    delete ${-path_cache}gmic_denoise_unet.gmz
     input_cached gmic_denoise_cnn.gmz,2 rm
+    input_cached gmic_denoise_unet.gmz,2 rm
   } fi
-  repeat $4 {
-    +denoise_cnn {$1?0:max(1,$2/2)},64
-    blend alpha,$3%
-  }
+  if $1 repeat $5 { +denoise_unet {$2?0:max(1,$3/2)} blend alpha,$4% } # Unet
+  else repeat $5 { +denoise_cnn {$2?0:max(1,$3/2)},64 blend alpha,$4% } # ResNet
+  fi
 
 fx_denoise_preview :
   foreach {
     r {min(w,256)},{min(h,256)},1,100%,0,0,0.5,0.5
-    if $5 fx_denoise $* fi
+    if $6 fx_denoise $* fi
   }
-  u "{}{}_"{$1?1:2}"{}{}{}{0}"
+  u "{}{}{}_"{$2?1:2}"{}{}{}{0}"
 
 #@gui Inpaint [Holes] : fx_inpaint_holes, fx_inpaint_holes(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
