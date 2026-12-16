@@ -20812,7 +20812,6 @@ denoise_haar : check "${1=1.4}>=0 && isint(${2=0},0) && isint(${3=10},1)"
 denoise_cnn : check "${1=0}>=0 && isint(${2=64},1)"
   s0,s1="noise level $1","automatic noise level estimation"
   e[^-1] "Denoise image$? using a convolutional neural network, with "${s{!$1}}" and patch size $2."
-  N=$!
   if !0${_is_denoise_cnn} l[] {
     input_cached gmic_denoise_cnn.gmz
     store _denoise_cnn _is_denoise_cnn=1
@@ -20892,6 +20891,50 @@ denoise_patchpca : check "${1=1.8} && $1>=0 && isint(${2=7},1) && isint(${3=11},
     0);0"
     max[weights] 0.01 /[aggreg,weights] k[aggreg] => $nm
   }
+
+#@cli denoise_unet : _noise_level>=0
+#@cli : Denoise selected color image(s) using a U-Net model.
+#@cli : If '_noise_level==0', noise standard deviation is estimated a priori (Laplacian MAD).
+#@cli : Default values: 'noise_level=0'.
+denoise_unet : check "${1=0}>=0" skip "${2=0},${3=8},${4=50}"
+  s0,s1="noise level $1","automatic noise level estimation"
+  e[^-1] "Denoise image$? using a U-Net, with "${s{!$1}}" and patch size $2."
+  noise_level,overlap,max_noise_level=$1,8,50
+  if !0${_is_denoise_unet} l[] {
+    input_cached gmic_denoise_unet.gmz
+    store _denoise_unet _is_denoise_unet=1
+    onfail error[0--5] "Command '$0': Unable to load network file 'gmic_denoise_unet.gmz'."
+  } fi
+  l[] { $_denoise_unet run {t} rm }
+  patch_size:=[${_denoise_IN_size}][0]
+
+  foreach { split_opacity l[0] {
+    slices 50% w,h,s:=w,h,s to_rgb
+
+    # Estimate noise level.
+    if !$noise_level
+      (1,-2,1;-2,4,-2;1,-2,1)
+      +convolve[0] [-1] abs.
+      noise_level:=min($max_noise_level,1.4826*ic/6)
+      rm[-2,-1]
+    else
+      noise_level:=min($max_noise_level,$noise_level)
+    fi
+    nl:=$noise_level/$max_noise_level
+
+    # Prepare input image.
+    /[0] 255 img2patches[0] $patch_size,$overlap,3
+
+    # Parallel inference across all tiles.
+    $_denoise_unet
+    1,1,{0,d},1,:${-nn_lib}"
+      IN = crop(#0,0,0,z,$patch_size,$patch_size,1);
+      NL = [ $nl, sqrt($nl), $nl^2, sin(0.5*pi*$nl) ];
+      "${_denoise_forward}"
+      !t?critical(run('progress ',100*z*n/d));
+      draw(#0,cut(denoise_OUT,0,1),0,0,z,$patch_size,$patch_size,1)" rm.
+    k[0] patches2img $w,$h,$overlap,30% * 255 c 0,255
+  } r[0] $w,$h,1,$s a c }
 
 #@cli deriche : std_deviation[%]>=0,order={ 0 | 1 | 2 },axis={ x | y | z | c },_boundary_conditions : (+)
 #@cli : Apply Deriche recursive filter on selected images, along specified axis and with
