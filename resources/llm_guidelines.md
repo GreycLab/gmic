@@ -31,35 +31,29 @@
 20. When scattering or binning values from one image into another (e.g., histograms), use `eval` **without an image selection** and an explicit loop (`eval "for (k = 0, k<w#0, ++k, ...)"`) to guarantee sequential, single-pass, race-free accumulation.
 21. Pre-assemble composite math expressions outside tight loops (e.g., `train_expr=$p1$p2`), and avoid defining ad-hoc math macros (`f(x) = [...]`) right after large concatenated library strings across `\` continuations; prefer inline assignments (`IN = [...];`).
 
-## Neural Networks (`nn_lib`)
-22. Store mini-batch samples along `z` (`1,1,$batch_size,1,:$train_expr rm.`). Because `nn_*_backward` accumulates into thread-local `d#layer` vectors with `+=`, explicitly reset `dIN*=0;` and `d${net}_${layer}*=0;` for all non-loss, non-trainer layers between `${_${net}_backward}` and `${_${net}_update}` whenever `batch_size` can exceed the thread count.
-23. Pre-compile the full training-step math expression once before the training loop by concatenating `$_nn_lib`, the input/target expression, `${_${net}_training}`, `${_${net}_forward}`, `${_${net}_loss}`, `${_${net}_backward}`, `$reset_d`, and `${_${net}_update}`.
-24. For forward-only inference (e.g., evaluation or ODE sampling loops), include only `$_nn_lib`, the input setup (`IN = [...]`), and `${_${net}_forward}`, then read `${net}_${out_layer}` (never invoke loss, backward, or update code).
-25. For unbounded signed regression outputs (e.g., velocity fields or coordinates), end with a linear `nn_fc` (no `nn_nl`, optionally using residual He initialization `4`). Read training metrics directly from the trainer image `${net}_${trainer_name}` (`i[1]` = current LR, `i[2]` = current loss, `i[8]` = short-term loss, `i[20]` = long-term loss).
-
 ## G'MIC-Qt GUI & Filter Parameters
-26. Prefix the main filter command with `fx_`. If a custom preview command is needed, use the same name suffixed with `_preview`.
-27. Start the `#@gui` parameter definition with these exact three lines:
+22. Prefix the main filter command with `fx_`. If a custom preview command is needed, use the same name suffixed with `_preview`.
+23. Start the `#@gui` parameter definition with these exact three lines:
 ~~~
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
 # A one-line description of what the filter does. Keep it short and concise.
 #@gui : "}, sep = separator()
 ~~~
-28. End the `#@gui` parameter definition with these exact two lines, setting `YYYY/MM/DD` to today's date and keeping **exactly 6 non-breaking spaces** before `Latest Update:`:
+24. End the `#@gui` parameter definition with these exact two lines, setting `YYYY/MM/DD` to today's date and keeping **exactly 6 non-breaking spaces** before `Latest Update:`:
 ~~~
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>Author Name</i>.      Latest Update: <i>YYYY/MM/DD</i>.</small>")
 ~~~
-29. Format parameter names in APA Title Case. Append ` (%)`, ` (px)`, or ` (deg.)` to parameters representing percentages, pixels, or degrees.
-30. Omit the leading `0` in `choice()` when the first item is the default.
-31. Prefix randomizable parameter types with `~` (e.g., `Color = ~color(255,255,255)`).
-32. Include a `Random Seed` parameter only if the preview closely matches the final rendered output.
-33. Group related parameters (e.g., "Colors", "Geometry") between two `separator()` entries, with a group header note right after the first separator:
+25. Format parameter names in APA Title Case. Append ` (%)`, ` (px)`, or ` (deg.)` to parameters representing percentages, pixels, or degrees.
+26. Omit the leading `0` in `choice()` when the first item is the default.
+27. Prefix randomizable parameter types with `~` (e.g., `Color = ~color(255,255,255)`).
+28. Include a `Random Seed` parameter only if the preview closely matches the final rendered output.
+29. Group related parameters (e.g., "Colors", "Geometry") between two `separator()` entries, with a group header note right after the first separator:
 ~~~
 #@gui : note = note("<small><span color="#CC3300"><b>Colors:</b></span></small>")
 ~~~
-34. Do not specify default argument values in `fx_*` commands (e.g., avoid `${1=10}`); G'MIC-Qt always passes all parameter values.
-35. If a filter has more than 6 parameters, unpack them into named variables at the start of the command instead of referencing `$1`, `$2`, etc.:
+30. Do not specify default argument values in `fx_*` commands (e.g., avoid `${1=10}`); G'MIC-Qt always passes all parameter values.
+31. If a filter has more than 6 parameters, unpack them into named variables at the start of the command instead of referencing `$1`, `$2`, etc.:
 ~~~
 seed,randomize,nbd,dsz,imode,istr,flo,swi,det,palsel,r1,g1,b1,r2,g2,b2,pr,pg,pb=${1-19}
 ~~~
