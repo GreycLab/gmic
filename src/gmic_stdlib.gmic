@@ -59735,6 +59735,97 @@ fx_flower_preview :
   line $1%,$2%,$3%,$4%,1,0xF0F0F0F0,0
   line $1%,$2%,$3%,$4%,1,0x0F0F0F0F,255
 
+#@gui Fluidify : fx_fluidify, fx_fluidify(0)
+#@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
+# Let the image swirl and sink like a fluid concentration, using an image-driven flow.
+#@gui : "}, sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Simulation:</b></span></small>")
+#@gui : Time = float(1,0,10)
+#@gui : Time Steps = int(20,1,200)
+#@gui : Flow Resolution (px) = int(256,32,1024)
+#@gui : Boundaries = choice("Mirror","Periodic")
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Forces:</b></span></small>")
+#@gui : Vortex Strength = float(0.5,0,5)
+#@gui : Vortex Smoothness (%) = float(2,0.1,20)
+#@gui : Gravity = float(0.5,-5,5)
+#@gui : Gravity Angle (deg.) = float(0,0,360)
+#@gui : Regularity (%) = float(10,0,100)
+#@gui : sep = separator()
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/18</i>.</small>")
+fx_fluidify :
+  tm,nbs,res,bnd,vstr,vsmo,grav,gang,samp=${1-9}
+  foreach { _fx_fluidify $* }
+
+# Kinematic fluid-like flow : at each step, a divergence-free velocity field is derived from the smoothed
+# current concentration (circulation around the blobs + buoyancy dipoles), and the flow map is advected.
+# The concentration is finally obtained by warping the original image with the accumulated flow map.
+# Image list layout : [0] = image, [1] = density, [2] = flow map (Dx,Dy).
+# The result is finally smoothed with a purely anisotropic diffusion (command 'smooth').
+_fx_fluidify :
+  tm,nbs,res,bnd,vstr,vsmo,grav,gang,samp=${1-9}
+  if $tm>0
+    w0,h0,s0:=w,h,s vmin,vmax:=im,iM
+    f:=min(1,$res/max(w,h))
+    fw,fh:=vmax(8,round([w,h]*$f))
+    lf:=max($fw,$fh)
+    dt:=$tm/$nbs
+    sig:=$vsmo*$lf%
+    gx,gy:=sin($gang°),cos($gang°)
+    bcb,bcw:=$bnd==0?1:2,$bnd==0?3:2
+
+    # Density (mean of the color channels, normalized in [0,1]) on the flow grid.
+    nd:=$s0<3?1:3
+    +r[0] $fw,$fh,1,$s0,2
+    channels[1] 0,{$nd-1}
+    f[1] "avg(I)"
+    n[1] 0,1
+
+    # Velocity scales, so that vortex and gravity terms have the requested maximal speeds.
+    +b[1] $sig,$bcb
+    +_fluidify_velocity[2] 1,0,$gx,$gy,$bcb
+    norm[3]
+    sv:=$vstr*$lf/max(1e-8,iM#3)
+    rm[3]
+    +_fluidify_velocity[2] 0,1,$gx,$gy,$bcb
+    norm[3]
+    sg:=$grav*$lf/max(1e-8,iM#3)
+    rm[2,3]
+    $fw,$fh,1,2,0
+
+    repeat $nbs {
+      +*[2] -1
+      +warp[1] [3],1,1,$bcw
+      rm[3]
+      b[3] $sig,$bcb
+      _fluidify_velocity[3] $sv,$sg,$gx,$gy,$bcb
+      *[3] $dt
+      warp[2] [3],1,2,$bcw
+      -[2,3]
+    }
+
+    # Final warp of the full-resolution image with the accumulated flow map.
+    r[2] $w0,$h0,1,2,5 s[2] c *[2] {$w0/$fw} *[3] {$h0/$fh} a[2,3] c *[2] -1
+    warp[0] [2],1,2,$bcw
+    c[0] $vmin,$vmax
+    amp:=$samp*max($w0,$h0)%
+    if $amp>0 smooth[0] $amp,0,1,1,3,0.8,30,2 fi
+    k[0]
+  fi
+
+# Replace the smoothed density [0] by a 2-channel divergence-free velocity field.
+# $1 = vortex scale, $2 = gravity scale, ($3,$4) = gravity direction, $5 = boundary conditions.
+_fluidify_velocity :
+  {w},{h},1,2,"
+    a1 = $1; a2 = $2; g1 = $3; g2 = $4;
+    P(X,Y) = i(#0,X,Y,0,0,0,$5);
+    Gx(X,Y) = (P(X + 1,Y) - P(X - 1,Y))/2;
+    Gy(X,Y) = (P(X,Y + 1) - P(X,Y - 1))/2;
+    Ph(X,Y) = g2*Gx(X,Y) - g1*Gy(X,Y);
+    c==0?a1*Gy(x,y) + a2*(Ph(x,y + 1) - Ph(x,y - 1))/2:
+    -a1*Gx(x,y) - a2*(Ph(x + 1,y) - Ph(x - 1,y))/2"
+  rm[0]
+
 #@gui Glass Door : fx_glass_door,fx_glass_door(0)
 #@gui : Description = note{"<span color=\"#EE5500\"><b>Description:</b></span> \
 # Simulate an optical distortion of the image seen through a glass block door.
