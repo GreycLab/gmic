@@ -10317,6 +10317,7 @@ parse_gui_json :
 
     sepf={`$<?_',':0`}
     ppos=1
+    pcol=0
     repeat ${_f${f}_nb_params} { p=$>
       _parse_gui_json[] ${_f${f}_p{$p}_name} name={/${}}
       type=${_f${f}_p{$p}_type}
@@ -10351,7 +10352,7 @@ parse_gui_json :
 
       elif ['$type']=='color'
         if $nbargs==1" && "['$arg0'][0]==_'#' # Convert colors specified as '#RRGGBB[AA]'
-          l[] { ('$arg0') autocrop. {'#'} s x,-2 nbargs=$! repeat $! { a=$> hex2dec {$>,t} arg$a=${} } rm }
+          l[] { ('$arg0') autocrop. {'\#'} s x,-2 nbargs=$! repeat $! { a=$> hex2dec {$>,t} arg$a=${} } rm }
         fi
         args= c= repeat $nbargs { a=$> args.=$c${arg$a} c="," }
         ('"      { \"type\": \"color\", \"name\": \""$name"\", \"value\": \""$args"\", \"pos\": "\
@@ -10394,7 +10395,11 @@ parse_gui_json :
       elif ['$type']=='point'
         if $nbargs<2 arg0,arg1=50,50 fi # Coordinates
         if $nbargs<3 arg2=0 fi # Removable
-        if $nbargs<6 arg3,arg4,arg5=255 fi # Red,Green,Blue
+        if $nbargs<6 # Red,Green,Blue
+          arg3,arg4,arg5:="$pcol<7?arg0($pcol,[ 255,255,255 ],[ 255,0,0 ],[ 0,255,0 ],[ 64,64,255 ],
+                                              [ 0,255,255 ],[ 255,0,255 ],[ 255,255,0 ]):v([ 64,64,64 ],[ 191,191,191 ])"
+          pcol+=1
+        fi
         if $nbargs<7 arg6=255 fi # Alpha
         if $nbargs<8 arg7=10 fi # Radius
         ('"      { \"type\": \"point\", \"name\": \""$name"\", \"value\": \""$arg0,$arg1"\", "\
