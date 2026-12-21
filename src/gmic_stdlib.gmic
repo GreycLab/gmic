@@ -9991,7 +9991,7 @@ parse_gui_parseparams_thumbnails : u 1 # Tell parser to parse filter parameters
 parse_gui_thumbnails :
   e "  >> Generate output, in 'thumbnails' mode.\n"
   if !isdir('thumbnails') createdir thumbnails fi
-  sp landscape rs ,256 r 256,256,1,3,0,0,0.5,0.5 store img
+  sp colorful rs ,256 r 256,256,1,3,0,0,0.5,0.5 store img
   _preview_area_width,_preview_area_height=256
 
   repeat $_nb_filters { f=$>
@@ -10331,7 +10331,7 @@ parse_gui_json :
 
       if ['$type']=='bool'
         if lowercase(['$arg0'])=='false' arg0=0 elif lowercase(['$arg0'])=='true' arg0=1 elif !isnum($arg0) arg0=0 fi
-        ('"      { \"type\": \"bool\", \"name\": \""$name"\", \"default\": \""$arg0"\", \"pos\": "\
+        ('"      { \"type\": \"bool\", \"name\": \""$name"\", \"value\": \""$arg0"\", \"pos\": "\
           "\""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
@@ -10342,10 +10342,10 @@ parse_gui_json :
         ppos+=1
 
       elif ['$type']=='choice'
-        default=0 n=0 choices=
-        l[] { if isnum($arg0)&&isint($arg0) default=$arg0 n+=1 fi onfail }
+        value=0 n=0 choices=
+        l[] { if isnum($arg0)&&isint($arg0) value=$arg0 n+=1 fi onfail }
         c= repeat $nbargs-$n { a=$> choices.=${c}"\""$>"\": \""${arg{$n+$a}}"\"" c=", " }
-        ('"      { \"type\": \"choice\", \"name\": \""$name"\", \"default\": \""$default"\", \"pos\": \""$ppos"\", "\
+        ('"      { \"type\": \"choice\", \"name\": \""$name"\", \"value\": \""$value"\", \"pos\": \""$ppos"\", "\
           "\"choices\": { "$choices" }"$visibility" }"$sepp\n')
         ppos+=1
 
@@ -10354,27 +10354,27 @@ parse_gui_json :
           l[] { ('$arg0') autocrop. {'#'} s x,-2 nbargs=$! repeat $! { a=$> hex2dec {$>,t} arg$a=${} } rm }
         fi
         args= c= repeat $nbargs { a=$> args.=$c${arg$a} c="," }
-        ('"      { \"type\": \"color\", \"name\": \""$name"\", \"default\": \""$args"\", \"pos\": "\
+        ('"      { \"type\": \"color\", \"name\": \""$name"\", \"value\": \""$args"\", \"pos\": "\
           "\""$ppos"\""$visibility" }"$sepp\n')
         ppos+=$nbargs
 
       elif ['$type']=='int'
-        ('"      { \"type\": \"int\", \"name\": \""$name"\", \"default\": \""$arg0"\", \"min\": \""$arg1"\", "\
+        ('"      { \"type\": \"int\", \"name\": \""$name"\", \"value\": \""$arg0"\", \"min\": \""$arg1"\", "\
           "\"max\": \""$arg2"\", \"pos\": \""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
       elif ['$type']=='float'
-         ('"      { \"type\": \"float\", \"name\": \""$name"\", \"default\": \""$arg0"\", \"min\": \""$arg1"\", "\
+         ('"      { \"type\": \"float\", \"name\": \""$name"\", \"value\": \""$arg0"\", \"min\": \""$arg1"\", "\
            "\"max\": \""$arg2"\", \"pos\": \""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
       elif isin(['$type'],'file','filein','fileout')
-        ('"      { \"type\": \"file\", \"name\": \""$name"\", \"default\": \""{/$arg0}"\", \"pos\": "\
+        ('"      { \"type\": \"file\", \"name\": \""$name"\", \"value\": \""{/$arg0}"\", \"pos\": "\
           "\""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
       elif ['$type']=='folder'
-        ('"      { \"type\": \"folder\", \"name\": \""$name"\", \"default\": \""{/$arg0}"\", \"pos\": "\
+        ('"      { \"type\": \"folder\", \"name\": \""$name"\", \"value\": \""{/$arg0}"\", \"pos\": "\
           "\""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
@@ -10392,15 +10392,24 @@ parse_gui_json :
         ('"      { \"type\": \"note\", \"text\": \""{/$arg0}"\""$visibility" }"$sepp\n')
 
       elif ['$type']=='point'
-        ('"      { \"type\": \"point\", \"name\": \""$name"\", \"position\": \""$arg0,$arg1"\", \"pos\": "\
-          "\""$ppos"\""$visibility" }"$sepp\n')
+        if $nbargs<2 arg0,arg1=50,50 fi # Coordinates
+        if $nbargs<3 arg2=0 fi # Removable
+        if $nbargs<6 arg3,arg4,arg5=255 fi # Red,Green,Blue
+        if $nbargs<7 arg6=255 fi # Alpha
+        if $nbargs<8 arg7=10 fi # Radius
+        ('"      { \"type\": \"point\", \"name\": \""$name"\", \"value\": \""$arg0,$arg1"\", "\
+          "\"removable\": \""$arg2"\","\
+          "\"red\": \""$arg3"\", \"green\": \""$arg4"\", \"blue\": \""$arg5"\", "\
+          "\"alpha\": \""$arg6"\", "\
+          "\"radius\": \""$arg7"\", "\
+          "\"pos\": \""$ppos"\""$visibility" }"$sepp\n')
         ppos+=2
 
       elif ['$type']=='separator'
         ('"      { \"type\": \"separator\""$visibility" }"$sepp\n')
 
       elif ['$type']=='text'
-        ('"      { \"type\": \"text\", \"name\": \""$name"\", \"default\": \""{/$arg0}"\", \"pos\": "\
+        ('"      { \"type\": \"text\", \"name\": \""$name"\", \"value\": \""{/$arg0}"\", \"pos\": "\
           "\""$ppos"\""$visibility" }"\
          $sepp\n')
         ppos+=1
@@ -10525,9 +10534,9 @@ parse_gui_gmicol :
         ('"    <button name=\""$name"\" alignment=\""$arg0"\""$randomizable$responsivity$visibility"/>\n"')
 
       elif ['$type']=='choice'
-        default=0 n=0 choices=
-        l[] { if isnum($arg0)&&isint($arg0) default=$arg0 n+=1 fi onfail }
-        ('"    <choice name=\""$name"\" value=\""$default"\""$randomizable$responsivity$visibility">\n"')
+        value=0 n=0 choices=
+        l[] { if isnum($arg0)&&isint($arg0) value=$arg0 n+=1 fi onfail }
+        ('"    <choice name=\""$name"\" value=\""$value"\""$randomizable$responsivity$visibility">\n"')
         repeat $nbargs-$n { a=$>
           choice=${arg{$n+$a}}
           ('"      <item name=\""$choice"\"/>\n"')
@@ -13127,10 +13136,17 @@ __gallery :
 
 # Generate data files for the G'MIC Online website.
 update_gmicol :
-  e[^-1] "Generate XML file and thumbnails for the G'MIC Online website."
+  e[^-1] "Generate JSON/XML files and thumbnails for the G'MIC Online website."
   filename=$_path_rc/update$_version.gmic
   if !isfile('$filename') up fi
   rm it $filename
+
+  # Generate JSON file.
+  m "parse_gui_trigger_json : _update_gmicol $*"
+  v + +parse_gui. json v -
+  um parse_gui_trigger_json
+  ot. gmicol.json
+  rm.
 
   # Generate XML file.
   m "parse_gui_trigger_gmicol : _update_gmicol $*"
@@ -56671,7 +56687,7 @@ _fx_cluts_youssefhossam :
 #@gui : Blob 1 Color = color(255,0,0)
 #@gui : Previous = value(-1,-1,-1,-1)
 #@gui : sep = separator()
-#@gui : Blob2 = point(75,25,1,0,0,0,0,5)
+#@gui : Blob 2 = point(75,25,1,0,0,0,0,5)
 #@gui : Radius = point(50,50,0,0,0,0,0,5)_0
 #@gui : Blob 2 Color = color(0,255,0)
 #@gui : Previous = value(-1,-1,-1,-1)
