@@ -392,7 +392,7 @@ endif
         gmic_qt gmic_qt_shared gmic_qt_debug gmic_qt_sdl3 \
         zart zart_shared \
         opencv half double native dev debug valgrind perf gprof \
-        cli_sdl3 opencv_sdl3 displayless gmicol \
+        cli_sdl3 opencv_sdl3 displayless gmic_web \
         install uninstall clean distclean \
         man bashcompletion \
         do_gmic_stdlib_community.h \
@@ -629,14 +629,14 @@ use_libcgmic_static: use_libcgmic.c gmic_libc.h
 
 # G'MIC Online
 #--------------
-GMICOL_LIB_PATH ?= /usr/lib/x86_64-linux-gnu/
-GMICOL_MANDATORY_CFLAGS = -std=c++11 -pedantic -Wall -Wextra -Wfatal-errors -Werror=unknown-pragmas -Werror=unused-label -Wshadow -Dcimg_date=\\\"\\\" -Dcimg_time=\\\"\\\" -Dcimg_use_zlib -I. $(CHECK_SHARED_IMAGES_CFLAGS) $(ZLIB_CFLAGS) $(PRERELEASE_CFLAGS) $(EXTRA_CFLAGS)
-GMICOL_MANDATORY_LIBS = $(ZLIB_LIBS) $(EXTRA_LIBS)
-GMICOL_CFLAGS = $(GMICOL_MANDATORY_CFLAGS) -Dcimg_display=0 -Dcimg_use_pthread=1 $(ABORT_CFLAGS) $(PARALLEL_CFLAGS) $(FFTW_CFLAGS) $(CURL_CFLAGS) $(PNG_CFLAGS) $(JPEG_CFLAGS) $(OPENMP_CFLAGS)
-GMICOL_LIBS = $(GMICOL_MANDATORY_LIBS) -lpthread $(PARALLEL_LIBS) $(CURL_LIBS) $(PNG_LIBS) $(JPEG_LIBS) $(OPENMP_LIBS) $(GMICOL_LIB_PATH)/libfftw3.a $(GMICOL_LIB_PATH)/libfftw3_threads.a
+GMIC_WEB_LIB_PATH ?= /usr/lib/x86_64-linux-gnu/
+GMIC_WEB_MANDATORY_CFLAGS = -std=c++11 -pedantic -Wall -Wextra -Wfatal-errors -Werror=unknown-pragmas -Werror=unused-label -Wshadow -Dcimg_date=\\\"\\\" -Dcimg_time=\\\"\\\" -Dcimg_use_zlib -I. $(CHECK_SHARED_IMAGES_CFLAGS) $(ZLIB_CFLAGS) $(PRERELEASE_CFLAGS) $(EXTRA_CFLAGS)
+GMIC_WEB_MANDATORY_LIBS = $(ZLIB_LIBS) $(EXTRA_LIBS)
+GMIC_WEB_CFLAGS = $(GMIC_WEB_MANDATORY_CFLAGS) -Dcimg_display=0 -Dcimg_use_pthread=1 $(ABORT_CFLAGS) $(PARALLEL_CFLAGS) $(FFTW_CFLAGS) $(CURL_CFLAGS) $(PNG_CFLAGS) $(JPEG_CFLAGS) $(OPENMP_CFLAGS)
+GMIC_WEB_LIBS = $(GMIC_WEB_MANDATORY_LIBS) -lpthread $(PARALLEL_LIBS) $(CURL_LIBS) $(PNG_LIBS) $(JPEG_LIBS) $(OPENMP_LIBS) $(GMIC_WEB_LIB_PATH)/libfftw3.a $(GMIC_WEB_LIB_PATH)/libfftw3_threads.a
 
-gmicol: fetch_headers
-	$(MAKE) --no-print-directory "CFLAGS+=$(GMICOL_CFLAGS) $(OPT_CFLAGS)" "LIBS+=gmic.o $(GMICOL_LIBS) $(OPT_LIBS)" gmic.o _cli
+gmic_web: fetch_headers
+	$(MAKE) --no-print-directory "CFLAGS+=$(GMIC_WEB_CFLAGS) $(OPT_CFLAGS)" "LIBS+=gmic.o $(GMIC_WEB_LIBS) $(OPT_LIBS)" gmic.o _cli
 	$(STRIP) gmic$(EXE)
 
 # G'MIC-Qt
