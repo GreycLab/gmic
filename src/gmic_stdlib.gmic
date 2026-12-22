@@ -9538,7 +9538,7 @@ _gmd_write :
 
 #@cli parse_gui : _outputmode,_{ * | filter_name}
 #@cli : Parse selected filter definitions and generate info about filters in selected output mode.
-#@cli : 'outputmode' can be { gmicol | images | json | list | print | strings | update | zart }.\n
+#@cli : 'outputmode' can be { images | json | list | print | strings | update | web | zart }.\n
 #@cli : It is possible to define a custom output mode, by implementing the following commands
 #@cli : ('outputmode' must be replaced by the name of the custom user output mode):
 #@cli : . 'parse_gui_outputmode' : A command that outputs the parsing information with a custom format.
@@ -10458,181 +10458,6 @@ _parse_gui_json :
     u {t} rm
     onfail u "" rm
   }
-
-#
-# Implements 'gmicol' mode for command 'parse_gui'.
-#
-parse_gui_parseparams_gmicol : u 1 # Tell parser to parse filter parameters
-parse_gui_trigger_gmicol :
-  foreach { # Keep only 1-level directories
-    => {`s=[['{n}'],0];p=find(s,_'/',size(s)-1,0);p>=0?(p=find(s,_'/',p-1,0);p>0?copy(s,s[p+1],size(s)-p));s`}
-  }
-  sort_list +,n
-
-parse_gui_gmicol :
-  e "  >> Generate output, in 'gmicol' mode.\n"
-  ('"<?xml version=\"1.0\"?>\n"\
-    "<!--\n"\
-    "   -\n"\
-    "   -  File         : gmicol.xml\n"\
-    "   -                 ( G'MIC filter file, in XML format )\n"\
-    "   -\n"\
-    "   -  Description  : Filter definition for G'MIC Online, for version "${strver" "$_version,$_prerelease}".\n"\
-    "   -                 ( https://gmic.eu )\n"\
-    "   -\n"\
-    "   -  License      : CeCILL v2.1\n"\
-    "   -                 ( https://cecill.info/licences/Licence_CeCILL_V2.1-en.html )\n"\
-    "   -\n"\
-    "   -  Generated on : "${-date}", "${-time}\n\
-    "   -\n"\
-    "   -->\n\n"\
-    "<categories>\n"')
-
-  current_category=
-  N:=$_nb_filters-1
-  repeat $_nb_filters { f=$>
-    e "\r  >> "$_vt100_c[#$f/$N]$_vt100_n" "{`s=vector48(_'" "');copy(s,['${_f${f}_path}${_f${f}_name}']);s`}
-
-    # Manage categories.
-    0 => {`s=['${_f${f}_path}'];s[0,size(s)-1]`} ('{b}') _gmd_ascii2html. path={t} rm[-2,-1]
-    if ['$current_category']!=['$path']
-      if ['$current_category']!=0 ('"\n</category>\n"') fi
-      ('"\n<!-- Category: "$path" -->\n<category name=\""$path"\">\n"')
-      current_category=$path
-    fi
-
-    # Filter definition.
-    ('${_f${f}_name}') _gmd_ascii2html. fname={t} rm.
-
-    locale=en
-    if narg(${_f${f}_locale}) locale=${_f${f}_locale} fi
-    zoom_factor=
-    if narg(${_f${f}_zoom_factor}) zoom_factor=" zoom_factor=\""${_f${f}_zoom_factor}"\"" fi
-    zoom_accurate=
-    if ${_f${f}_preview_accuracy}!=0 zoom_accurate=" preview_accuracy=\""${_f${f}_preview_accuracy}"\"" fi
-
-    ('"\n  <!-- Filter: "$fname" -->\n"\
-      "  <filter name=\""$fname"\" command=\""${_f${f}_command}"\" preview_command=\""${_f${f}_command_preview}"\""\
-      $zoom_factor$zoom_accurate">\n"')
-
-    sepf={`$<?_',':0`}
-    repeat ${_f${f}_nb_params} { p=$>
-      ({'${_f${f}_p{$p}_name}'}) _gmd_ascii2html. name={t} rm.
-      type=${_f${f}_p{$p}_type}
-      nbargs=${_f${f}_p{$p}_nb_args}
-      arg0= repeat $nbargs { ('${_f${f}_p${p}_a$>}') autocrop. {'\"'} _gmd_ascii2html. arg$>={/{t}} rm. }
-      sepp={`$<?_',':0`}
-
-      visibility=${_f${f}_p{$p}_visibility}
-      if !narg($visibility) visibility=1 fi
-      if $visibility!=1 visibility=" visibility=\""$visibility"\"" else visibility= fi
-
-      responsivity=${_f${f}_p{$p}_responsivity}
-      if !narg($responsivity) responsivity=1 fi
-      if $responsivity!=1 responsivity=" responsivity=\""$responsivity"\"" else responsivity= fi
-
-      randomizable=${_f${f}_p{$p}_randomizable}
-      if !narg($randomizable) randomizable=0 fi
-      if $randomizable!=0 randomizable=" randomizable=\""$randomizable"\"" else randomizable= fi
-
-      if ['$type']=='bool'
-        if lowercase(['$arg0'])=='false' arg0=0 elif lowercase(['$arg0'])=='true' arg0=1 elif !isnum($arg0) arg0=0 fi
-        ('"    <bool name=\""$name"\" value=\""$arg0"\""$randomizable$responsivity$visibility"/>\n"')
-
-      elif ['$type']=='button'
-        if !$nbargs arg0=0.5 fi
-        ('"    <button name=\""$name"\" alignment=\""$arg0"\""$randomizable$responsivity$visibility"/>\n"')
-
-      elif ['$type']=='choice'
-        value=0 n=0 choices=
-        l[] { if isnum($arg0)&&isint($arg0) value=$arg0 n+=1 fi onfail }
-        ('"    <choice name=\""$name"\" value=\""$value"\""$randomizable$responsivity$visibility">\n"')
-        repeat $nbargs-$n { a=$>
-          choice=${arg{$n+$a}}
-          ('"      <item name=\""$choice"\"/>\n"')
-        }
-        ('"    </choice>\n"')
-
-      elif ['$type']=='color'
-        if $nbargs==1" && "['$arg0'][0]==_'#' # Convert colors specified as '#RRGGBB[AA]'
-          l[] { ('$arg0') autocrop. {'#'} s x,-2 nbargs=$! repeat $! { a=$> hex2dec {$>,t} arg$a=${} } rm }
-        fi
-        if $nbargs>3
-          ('"    <rgba name=\""$name"\" red=\""$arg0"\" green=\""$arg1"\" blue=\""$arg2"\" alpha=\""$arg3"\""\
-            $randomizable$responsivity$visibility"/>\n"')
-        else
-          ('"    <rgb name=\""$name"\" red=\""$arg0"\" green=\""$arg1"\" blue=\""$arg2"\""\
-            $randomizable$responsivity$visibility"/>\n"')
-        fi
-
-      elif ['$type']=='int'
-         ('"    <int name=\""$name"\" value=\""$arg0"\" min=\""$arg1"\" max=\""$arg2"\""\
-           $randomizable$responsivity$visibility"/>"\n')
-
-      elif ['$type']=='float'
-         ('"    <float name=\""$name"\" value=\""$arg0"\" min=\""$arg1"\" max=\""$arg2"\""\
-           $randomizable$responsivity$visibility"/>"\n')
-
-      elif isin(['$type'],'file','filein','fileout')
-        ('"    <file name=\""$name"\" value=\""$arg0"\""$randomizable$responsivity$visibility"/>\n"')
-
-      elif ['$type']=='folder'
-        ('"    <folder name=\""$name"\" value=\""$arg0"\""$randomizable$responsivity$visibility"/>\n"')
-
-      elif ['$type']=='link'
-        align=0 name= url= n=0
-        l[] { if isnum($arg0) align=$arg0 n+=1 fi onfail }
-        if $nbargs-$n>1 name=${arg$n} url=${arg{$n+1}}
-        else url,name=${arg$n}
-        fi
-        ('"    <link name=\""$name"\" href=\""$url"\" alignment=\""$align"\""$visibility"/>\n"')
-
-      elif ['$type']=='note'
-        ('"    <note name=\""$name"\""$visibility">\n"$arg0"\n    </note>"\n')
-
-      elif ['$type']=='point'
-
-        if ['$name']=='Preview\ Split' # Replace 'Preview Split' by a value
-          ('"    <value name=\""$name" (X)\" value=\"50\"/>\n"')
-          ('"    <value name=\""$name" (Y)\" value=\"50\"/>\n"')
-        else
-          if $nbargs>2 removable=" removable=\""$arg2"\"" else removable= fi
-          if $nbargs>3 red=" red=\""$arg3"\"" else red= fi
-          if $nbargs>4 green=" green=\""$arg4"\"" else green= fi
-          if $nbargs>5 blue=" blue=\""$arg5"\"" else blue= fi
-          if $nbargs>6 alpha=" alpha=\""$arg6"\"" else alpha= fi
-          if $nbargs>7 radius=" radius=\""$arg7"\"" else radius= fi
-            ('"    <point name=\""$name"\" x=\""$arg0"\" y=\""$arg1"\""$removable$burst$red$green$blue$alpha\
-             $randomizable$responsivity$visibility"/>\n"')
-        fi
-
-      elif ['$type']=='separator'
-        ('"    <separator"$visibility"/>\n"')
-
-      elif ['$type']=='text'
-        multiline=0 n=0
-        l[] { if isnum($arg0) multiline=$arg0 n+=1 fi onfail }
-        ('"    <text name=\""$name"\" multiline=\""$multiline"\""\
-          $randomizable$responsivity$visibility">"')
-        if ['${arg$n}']!=0
-          if $multiline ({'\n${arg$n}\n</text>\n'}) else ({'${arg$n}</text>\n'}) fi
-        else ('"</text>\n"') fi
-
-      elif ['$type']=='value'
-        ('"    <value name=\""$name"\" value=\""$arg0"\"/>\n"')
-
-      else # Unknown parameter
-        ('"    <unknown name=\"$name\"/>\n"')
-      fi
-
-    }
-    ('"  </filter>\n"')
-  }
-  if ['$current_category']!=0 ('"\n</category>\n"') fi
-  ('"\n</categories>"')
-  y a y html2utf8
-  replace_str "<separator/>\n    <value","<value"
-  e "\r  >> "${_vt100_g}{`s=vector64(_'" "');copy(s,'"Output done!"');s`}$_vt100_n
 
 #
 # Implements 'strings' mode for command 'parse_gui'.
@@ -13144,26 +12969,26 @@ __gallery :
   else arrange AH
   fi
 
-# Generate data files for the G'MIC Online website.
-update_gmicol :
-  e[^-1] "Generate JSON/XML files and thumbnails for the G'MIC Online website."
+# Generate data files for the G'MIC-Web service.
+update_gmic_web :
+  e[^-1] "Generate JSON file and thumbnails for the G'MIC-Web service."
   filename=$_path_rc/update$_version.gmic
   if !isfile('$filename') up fi
   rm it $filename
 
   # Generate JSON file.
-  m "parse_gui_trigger_json : _update_gmicol $*"
+  m "parse_gui_trigger_json : _update_gmic_web $*"
   v + +parse_gui. json v -
   um parse_gui_trigger_json
-  ot. gmicol.json
+  ot. gmic_web.json
   rm.
 
   # Generate thumbnails.
-  m "parse_gui_trigger_thumbnails : _update_gmicol $*"
+  m "parse_gui_trigger_thumbnails : _update_gmic_web $*"
   w[] v + parse_gui thumbnails v -
   um parse_gui_trigger_thumbnails
 
-_update_gmicol : # Keep only a subset of existing filters
+_update_gmic_web : # Keep only a subset of existing filters
   nmd 3,\
   "About/♥ Support Us ! ♥",\
   "About/About G'MIC",\
