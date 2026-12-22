@@ -632,7 +632,7 @@ use_libcgmic_static: use_libcgmic.c gmic_libc.h
 GMIC_STUDIO_LIB_PATH ?= /usr/lib/x86_64-linux-gnu/
 GMIC_STUDIO_MANDATORY_CFLAGS = -std=c++11 -pedantic -Wall -Wextra -Wfatal-errors -Werror=unknown-pragmas -Werror=unused-label -Wshadow -Dcimg_date=\\\"\\\" -Dcimg_time=\\\"\\\" -Dcimg_use_zlib -I. $(CHECK_SHARED_IMAGES_CFLAGS) $(ZLIB_CFLAGS) $(PRERELEASE_CFLAGS) $(EXTRA_CFLAGS)
 GMIC_STUDIO_MANDATORY_LIBS = $(ZLIB_LIBS) $(EXTRA_LIBS)
-GMIC_STUDIO_CFLAGS = $(GMIC_STUDIO_MANDATORY_CFLAGS) -Dcimg_display=0 -Dcimg_use_pthread=1 $(ABORT_CFLAGS) $(PARALLEL_CFLAGS) $(FFTW_CFLAGS) $(CURL_CFLAGS) $(PNG_CFLAGS) $(JPEG_CFLAGS) $(OPENMP_CFLAGS)
+GMIC_STUDIO_CFLAGS = $(GMIC_STUDIO_MANDATORY_CFLAGS) -Dgmic_noexec -Dcimg_display=0 -Dcimg_use_pthread=1 $(ABORT_CFLAGS) $(PARALLEL_CFLAGS) $(FFTW_CFLAGS) $(CURL_CFLAGS) $(PNG_CFLAGS) $(JPEG_CFLAGS) $(OPENMP_CFLAGS)
 GMIC_STUDIO_LIBS = $(GMIC_STUDIO_MANDATORY_LIBS) -lpthread $(PARALLEL_LIBS) $(CURL_LIBS) $(PNG_LIBS) $(JPEG_LIBS) $(OPENMP_LIBS) $(GMIC_STUDIO_LIB_PATH)/libfftw3.a $(GMIC_STUDIO_LIB_PATH)/libfftw3_threads.a
 
 gmic_studio: fetch_headers
