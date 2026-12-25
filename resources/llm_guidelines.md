@@ -15,7 +15,7 @@
 10. Do not wrap Boolean expressions in `{}` inside control statements (`if`, `elif`, `while`: `if round(x)>=pi`, not `if {round(x)>=pi}`). To keep compound conditions readable without splitting the pipeline item, enclose the spaces around `&&` and `||` in double quotes (e.g., `if w==1" && "d==1`, rather than `if w==1&&d==1`).
 11. Use `var:=expr` instead of `var={expr}` for computed assignments (e.g., `x:=round(pi)`). When several variables have a closely related meaning (e.g., the dimensions of an image, the bounds of a range, the components of a color or of a vector), assign them in a single multiple assignment `a,b,c:=expr_a,expr_b,expr_c` rather than in a chain of separate assignments (e.g., `w0,h0,s0:=w,h,s` and `vmin,vmax:=im,iM`, not `w0:=w h0:=h s0:=s vmin:=im vmax:=iM`). Do not group unrelated variables just to shorten the code, and split the assignment over several lines whenever the line would exceed 120 characters. Avoid grouping variables whose expressions depend on one another within the same assignment (e.g., `a,b:=w/2,a*h`): use separate assignments in that case.
 12. `endl` is deprecated and removed; use `done` or `}` instead.
-13. Prefer command shortcuts (`r` = `resize`, `f` = `fill`, `c` = `cut`, `n` = `normalize`, `s` = `split`, `t` = `text`, `j` = `image`, `a` = `append`, `e` = `echo`, `w` = `window`, etc.) and standalone selection shortcuts (`.` = `[-1]`, `..` = `[-2]`, `...` = `[-3]`). Never use `.` inside brackets `[...]` (write `a[img,-1]`, not `a[img,.]`).
+13. Prefer command shortcuts (`r` = `resize`, `f` = `fill`, `c` = `cut`, `n` = `normalize`, `s` = `split`, `t` = `text`, `j` = `image`, `a` = `append`, `e` = `echo`, `w` = `window`, etc.) and standalone selection shortcuts (`.` = `[-1]`, `..` = `[-2]`, `...` = `[-3]`). Never use `.` inside brackets `[...]` (write `a[img,-1]`, not `a[img,.]`), and never pass standalone `.` or `..` as an `[image]` argument (write `*[-2,-1]` or `mul[-1] [-2]`, not `*. ..`).
 14. Create and fill a new image in one step with `width,height,depth,spectrum,"expr"` instead of `width,height,depth,spectrum f. "expr"`. Similarly, to evaluate a side-effect math expression over a grid (e.g., a mini-batch), prefer `width,height,depth,spectrum,:$expr rm.` (prefixing with `:` for parallel execution) over creating an image followed by `eval.`.
 
 ## Mathematical Expressions
@@ -45,7 +45,7 @@
 #@gui : note = note("<small>Author: <i>Author Name</i>.      Latest Update: <i>YYYY/MM/DD</i>.</small>")
 ~~~
 25. Format parameter names in APA Title Case. Append ` (%)`, ` (px)`, or ` (deg.)` to parameters representing percentages, pixels, or degrees.
-26. Omit the leading `0` in `choice()` when the first item is the default.
+26. Omit the leading `0` in `choice()` when the first item is the default, and explicitly specify the 0-based default index (`choice{default,...}`) whenever the source preset uses a non-zero default.
 27. Prefix randomizable parameter types with `~` (e.g., `Color = ~color(255,255,255)`).
 28. Include a `Random Seed` parameter only if the preview closely matches the final rendered output.
 29. Group related parameters (e.g., "Colors", "Geometry") between two `separator()` entries, with a group header note right after the first separator:
