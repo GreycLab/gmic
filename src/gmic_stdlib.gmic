@@ -68284,6 +68284,8 @@ fx_extrude3d_preview :
 #@gui : Center = point(50,50,0,255,255,255,-100,2%)_0
 #@gui : Old Center X = value(-1)
 #@gui : Old Center Y = value(-1)
+#@gui : Old Width = value(-1)
+#@gui : Old Height = value(-1)
 #@gui : FOV (deg.) = ~float(45,1,90)
 #@gui : Reset 3D Position = button()
 #@gui : sep = separator()
@@ -68299,13 +68301,13 @@ fx_extrude3d_preview :
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/28</i>.</small>")
 fx_imageobject3d :
   type,width,height,\
-  ox,oy,rx,ry,sx,sy,cx,cy,ocx,ocy,\
-  fov,reset_pos,lx,ly,lz,spec_l,spec_s,mode,antialias=${1-22}
+  ox,oy,rx,ry,sx,sy,cx,cy,ocx,ocy,ow,oh,\
+  fov,reset_pos,lx,ly,lz,spec_l,spec_s,mode,antialias=${1-24}
 
   r_ball,r_roll=30,20 # Radii (in % of min dimension) of orientation ball and roll dial
   kx,ky:="[ $width,$height ]/min($width,$height)"
   if $reset_pos # Same 3D pose and size as the default values, whatever the aspect ratio
-    cx,cy,ocx,ocy:=50,50,-1,-1
+    cx,cy,ocx,ocy,ow,oh:=50,50,-1,-1,-1,-1
     ox,oy:="[ 50 + 14/$kx,50 + 11/$ky ]"
     rx,ry:=50,50 - $r_roll/$ky
     sx,sy:="50 + 17.68*max($width,$height)/[ $width,$height ]"
@@ -68318,14 +68320,17 @@ fx_imageobject3d :
   else W,H=$width,$height
   fi
 
-  # Get 2D vectors, relative to the former center (the handles follow the center).
+  # Get 2D vectors relative to the former center and former canvas size.
   if $ocx!=-1" && "($cx!=$ocx" || "$cy!=$ocy) ncx,ncy=$ocx,$ocy else ncx,ncy=$cx,$cy fi
-  ux,uy:="($ox - $ncx)*$kx,($oy - $ncy)*$ky"
-  rx0,ry0:="($rx - $ncx)*$kx,($ry - $ncy)*$ky"
+  if $ow!=-1" && "($width!=$ow" || "$height!=$oh) nw,nh=$ow,$oh else nw,nh=$width,$height fi
+  okx,oky:="[ $nw,$nh ]/min($nw,$nh)"
+  ux,uy:="($ox - $ncx)*$okx,($oy - $ncy)*$oky"
+  rx0,ry0:="($rx - $ncx)*$okx,($ry - $ncy)*$oky"
   d_roll:=norm($rx0,$ry0)
   vrx,vry:="$d_roll<1e-6?[ 0,-$r_roll ]:$r_roll*[ $rx0,$ry0 ]/$d_roll"
-  dsx,dsy:="$sx - $ncx,$sy - $ncy"
-  size:=2%*norm($dsx*$width,$dsy*$height)/max($width,$height)
+  dsx0,dsy0:="($sx - $ncx)*$nw/max($nw,$nh),($sy - $ncy)*$nh/max($nw,$nh)"
+  size:=2%*norm($dsx0,$dsy0)
+  dsx,dsy:="$dsx0*max($width,$height)/$width,$dsy0*max($width,$height)/$height"
 
   # Compute 3D orientation matrix from the orientation and roll handles.
   m00,m01,m02,m10,m11,m12,m20,m21,m22:="
@@ -68333,7 +68338,7 @@ fx_imageobject3d :
     r_tilt = d<1e-6?eye(3):rot($uy/d,-$ux/d,0,(90*d/$r_ball)°);
     mul(r_tilt,rot(0,0,1,atan2($vrx,-$vry)),3)"
 
-  # Update handle positions, relative to the current center.
+  # Update handle positions, relative to the current center and current canvas size.
   ox,oy:="$cx + $ux/$kx,$cy + $uy/$ky"
   rx,ry:="$cx + $vrx/$kx,$cy + $vry/$ky"
   sx,sy:="$cx + $dsx,$cy + $dsy"
@@ -68370,7 +68375,7 @@ fx_imageobject3d :
 
   # Return updated filter parameters.
   u "{"$type"}{"$width"}{"$height"}"\
-    "{"$ox,$oy"}{"$rx,$ry"}{"$sx,$sy"}{"$cx,$cy"}{"$cx"}{"$cy"}"\
+    "{"$ox,$oy"}{"$rx,$ry"}{"$sx,$sy"}{"$cx,$cy"}{"$cx"}{"$cy"}{"$width"}{"$height"}"\
     "{"$fov"}{0}{"$lx"}{"$ly"}{"$lz"}{"$spec_l"}{"$spec_s"}{"$mode"}{"$antialias"}"
 
 fx_imageobject3d_preview :
