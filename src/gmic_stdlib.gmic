@@ -68272,52 +68272,129 @@ fx_extrude3d_preview :
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
 # Maps the image onto a 3D object.
 #@gui : "}, sep = separator()
-#@gui : Type = choice{1,"Plane","Cube","Pyramid","Sphere","Torus","Gyroid","Weird","Cup","Rubik"}
+#@gui : note = note("<small><span color="#CC3300"><b>3D Object:</b></span></small>")
+#@gui : Type = ~choice{1,"Plane","Cube","Pyramid","Sphere","Torus","Gyroid","Weird","Cup","Rubik"}
+#@gui : Width (px) = int(1024,1,4096)
+#@gui : Height (px) = int(1024,1,4096)
 #@gui : sep = separator()
-#@gui : Width = _int(1024,1,4096)
-#@gui : Height = _int(1024,1,4096)
-#@gui : Size = float(0.5,0,3)
-#@gui : X-Angle = float(57,0,360)
-#@gui : Y-Angle = float(41,0,360)
-#@gui : Z-Angle = float(21,0,360)
-#@gui : FOV = float(45,1,90)
-#@gui : X-Light = float(0,-100,100)
-#@gui : Y-Light = float(0,-100,100)
-#@gui : Z-Light = float(-100,-100,0)
-#@gui : Specular Lightness = float(0.5,0,1)
-#@gui : Specular Shininess = float(0.7,0,3)
-#@gui : Rendering = choice(4,"Dots","Wireframe","Flat","Flat-Shaded","Gouraud","Phong")
+#@gui : note = note("<small><span color="#CC3300"><b>3D Pose & Controls:</b></span></small>")
+#@gui : Orientation = point(64,61,0,255,0,128,164,1%)_0
+#@gui : Roll = point(50,30,0,128,255,0,164,1%)_0
+#@gui : Size = point(67.68,67.68,0,255,200,128,164,0.75%)_0
+#@gui : Center = point(50,50,0,255,255,255,-100,2%)_0
+#@gui : Old Center X = value(-1)
+#@gui : Old Center Y = value(-1)
+#@gui : FOV (deg.) = ~float(45,1,90)
+#@gui : Reset 3D Position = button()
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Lighting & Rendering:</b></span></small>")
+#@gui : X-Light (%) = ~float(0,-100,100)
+#@gui : Y-Light (%) = ~float(0,-100,100)
+#@gui : Z-Light (%) = ~float(-100,-100,0)
+#@gui : Specular Lightness = ~float(0.5,0,1)
+#@gui : Specular Shininess = ~float(0.7,0,3)
+#@gui : Rendering = ~choice{4,"Dots","Wireframe","Flat","Flat-Shaded","Gouraud","Phong"}
 #@gui : Antialiasing = bool(1)
 #@gui : sep = separator()
-#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
-_fx_imageobject3d :
-  to_rgb foreach { _fx_imageobject3d$1$2 }
-  db3d 0
-
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/28</i>.</small>")
 fx_imageobject3d :
-  _fx_imageobject3d "_",$1 fx_render3d ${2--1}
+  type,width,height,\
+  ox,oy,rx,ry,sx,sy,cx,cy,ocx,ocy,\
+  fov,reset_pos,lx,ly,lz,spec_l,spec_s,mode,antialias=${1-22}
+
+  r_ball,r_roll=30,20 # Radii (in % of min dimension) of orientation ball and roll dial
+  kx,ky:="[ $width,$height ]/min($width,$height)"
+  if $reset_pos # Same 3D pose and size as the default values, whatever the aspect ratio
+    cx,cy,ocx,ocy:=50,50,-1,-1
+    ox,oy:="[ 50 + 14/$kx,50 + 11/$ky ]"
+    rx,ry:=50,50 - $r_roll/$ky
+    sx,sy:="50 + 17.68*max($width,$height)/[ $width,$height ]"
+  fi
+
+  # Size of the canvas (in preview: same aspect ratio as the output).
+  if 0$_is_preview
+    W,H:="f = min($_preview_area_width/$width,$_preview_area_height/$height);
+          max(1,round([ $width,$height ]*f))"
+  else W,H=$width,$height
+  fi
+
+  # Get 2D vectors, relative to the former center (the handles follow the center).
+  if $ocx!=-1" && "($cx!=$ocx" || "$cy!=$ocy) ncx,ncy=$ocx,$ocy else ncx,ncy=$cx,$cy fi
+  ux,uy:="($ox - $ncx)*$kx,($oy - $ncy)*$ky"
+  rx0,ry0:="($rx - $ncx)*$kx,($ry - $ncy)*$ky"
+  d_roll:=norm($rx0,$ry0)
+  vrx,vry:="$d_roll<1e-6?[ 0,-$r_roll ]:$r_roll*[ $rx0,$ry0 ]/$d_roll"
+  dsx,dsy:="$sx - $ncx,$sy - $ncy"
+  size:=2%*norm($dsx*$width,$dsy*$height)/max($width,$height)
+
+  # Compute 3D orientation matrix from the orientation and roll handles.
+  m00,m01,m02,m10,m11,m12,m20,m21,m22:="
+    d = norm($ux,$uy);
+    r_tilt = d<1e-6?eye(3):rot($uy/d,-$ux/d,0,(90*d/$r_ball)°);
+    mul(r_tilt,rot(0,0,1,atan2($vrx,-$vry)),3)"
+
+  # Update handle positions, relative to the current center.
+  ox,oy:="$cx + $ux/$kx,$cy + $uy/$ky"
+  rx,ry:="$cx + $vrx/$kx,$cy + $vry/$ky"
+  sx,sy:="$cx + $dsx,$cy + $dsy"
+
+  # Build the 3D objects (only for the first layer in preview).
+  if 0$_is_preview k[0] suffix="_preview_" else suffix="_" fi
+  to_rgb foreach { _fx_imageobject3d$suffix$type }
+  db3d {$type==0||$type==5||$type==7}
+
+  # Render them.
+  aa:=$antialias?2:1
+  rw,rh:=$aa*$W,$aa*$H
+  f3d:=0.5*max($rw,$rh)/tan(($fov/2)°)
+  m3d $mode f3d $f3d l3d {$lx*$f3d},{$ly*$f3d},{$lz*$f3d} sl3d $spec_l ss3d $spec_s
+  foreach {
+    n3d c3d *3d {$size*max($rw,$rh)}
+    pose3d $m00,$m01,$m02,0,$m10,$m11,$m12,0,$m20,$m21,$m22,0
+    $rw,$rh,1,3,-1
+    j3d. [-2],$cx%,$cy%,0,1,$mode rm..
+    to_rgba replace_color 0,0,-1,-1,-1,255,0,0,0,0
+    if $antialias
+      r $W,$H,1,100%,2 s c,-3 +[1] 1e-5 /[0] [1] -[1] 1e-5 *[0] 255 c 0,255 a c
+    fi
+  }
+
+  # Show user guides in preview.
+  if 0$_is_preview
+    radius:=$size*max($W,$H)/2
+    circle[0] $cx%,$cy%,$radius,0.6,0x33333333,255,200,128,255
+    line[0] $cx%,$cy%,$ox%,$oy%,1,255,0,128,255
+    line[0] $cx%,$cy%,$rx%,$ry%,1,128,255,0,255
+    line[0] $cx%,$cy%,$sx%,$sy%,1,0xF0F0F0F0,255,200,128,255
+  fi
+
+  # Return updated filter parameters.
+  u "{"$type"}{"$width"}{"$height"}"\
+    "{"$ox,$oy"}{"$rx,$ry"}{"$sx,$sy"}{"$cx,$cy"}{"$cx"}{"$cy"}"\
+    "{"$fov"}{0}{"$lx"}{"$ly"}{"$lz"}{"$spec_l"}{"$spec_s"}{"$mode"}{"$antialias"}"
 
 fx_imageobject3d_preview :
-  w,h={w},{h} _fx_imageobject3d "_preview_",$1 fx_render3d $w,$h,${4--1}
+  _is_preview=1
+  fx_imageobject3d $"*"
 
 _fx_imageobject3d_0 : imageplane3d
 _fx_imageobject3d_1 : imagecube3d
 _fx_imageobject3d_2 : imagepyramid3d
 _fx_imageobject3d_3 : imagesphere3d 128,64
-_fx_imageobject3d_4 : torus3d 100,30,100,50 t3d. .. rm..
-_fx_imageobject3d_5 : gyroid3d 24 t3d. .. rm..
-_fx_imageobject3d_6 : weird3d 32 t3d. .. rm..
-_fx_imageobject3d_7 : cup3d 128 t3d. .. rm..
+_fx_imageobject3d_4 : torus3d 100,30,100,50 t3d. [-2] rm..
+_fx_imageobject3d_5 : gyroid3d 24 t3d. [-2] rm..
+_fx_imageobject3d_6 : weird3d 32 t3d. [-2] rm..
+_fx_imageobject3d_7 : cup3d 128 t3d. [-2] rm..
 _fx_imageobject3d_8 : imagerubik3d 5,5
 _fx_imageobject3d_preview_0 : imageplane3d
 _fx_imageobject3d_preview_1 : imagecube3d
 _fx_imageobject3d_preview_2 : imagepyramid3d
 _fx_imageobject3d_preview_3 : imagesphere3d 64,32
-_fx_imageobject3d_preview_4 : torus3d 100,30,100,50 t3d. .. rm..
-_fx_imageobject3d_preview_5 : gyroid3d 8 c3d. n3d. t3d. .. rm..
-_fx_imageobject3d_preview_6 : weird3d 12 t3d. .. rm..
-_fx_imageobject3d_preview_7 : cup3d 64 t3d. .. rm..
-_fx_imageobject3d_preview_8 : imagerubik3d 3,3,5,5
+_fx_imageobject3d_preview_4 : torus3d 100,30,100,50 t3d. [-2] rm..
+_fx_imageobject3d_preview_5 : gyroid3d 8 t3d. [-2] rm..
+_fx_imageobject3d_preview_6 : weird3d 12 t3d. [-2] rm..
+_fx_imageobject3d_preview_7 : cup3d 64 t3d. [-2] rm..
+_fx_imageobject3d_preview_8 : imagerubik3d 5,5
 
 #@gui 3D Lathing : fx_lathing3d, fx_lathing3d_preview(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
