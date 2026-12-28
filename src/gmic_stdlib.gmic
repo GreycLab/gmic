@@ -10328,7 +10328,11 @@ parse_gui_json :
       _parse_gui_json[] ${_f${f}_p{$p}_name} name={/${}}
       type=${_f${f}_p{$p}_type}
       nbargs=${_f${f}_p{$p}_nb_args}
-      arg0= repeat $nbargs { ('${_f${f}_p${p}_a$>}') autocrop. {'\"'} _parse_gui_json[] {t} arg$>=${} rm. }
+      c,all_args,arg0=
+      repeat $nbargs {
+        ('${_f${f}_p${p}_a$>}') autocrop. {'\"'} _parse_gui_json[] {t}
+          arg$>=${} all_args.=$c${} c=, rm.
+      }
       sepp={`$<?_',':0`}
       if narg(${_f${f}_p{$p}_visibility})
         visibility=", \"visibility\": \""${_f${f}_p{$p}_visibility}"\""
@@ -10379,12 +10383,12 @@ parse_gui_json :
         ppos+=1
 
       elif isin(['$type'],'file','filein','fileout')
-        ('"      { \"type\": \"file\", \"name\": \""$name"\", \"value\": \""{/$arg0}"\", \"pos\": "\
+        ('"      { \"type\": \"file\", \"name\": \""$name"\", \"value\": \""{/$all_args}"\", \"pos\": "\
           "\""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
       elif ['$type']=='folder'
-        ('"      { \"type\": \"folder\", \"name\": \""$name"\", \"value\": \""{/$arg0}"\", \"pos\": "\
+        ('"      { \"type\": \"folder\", \"name\": \""$name"\", \"value\": \""{/$all_args}"\", \"pos\": "\
           "\""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
@@ -10399,7 +10403,7 @@ parse_gui_json :
           "\""$align"\""$visibility" }"$sepp\n')
 
       elif ['$type']=='note'
-        ('"      { \"type\": \"note\", \"text\": \""{/$arg0}"\""$visibility" }"$sepp\n')
+        ('"      { \"type\": \"note\", \"text\": \""{/$all_args}"\""$visibility" }"$sepp\n')
 
       elif ['$type']=='point'
         if $nbargs<2 arg0,arg1=50,50 fi # Coordinates
@@ -10423,13 +10427,13 @@ parse_gui_json :
         ('"      { \"type\": \"separator\""$visibility" }"$sepp\n')
 
       elif ['$type']=='text'
-        ('"      { \"type\": \"text\", \"name\": \""$name"\", \"value\": \""{/$arg0}"\", \"pos\": "\
+        ('"      { \"type\": \"text\", \"name\": \""$name"\", \"value\": \""{/$all_args}"\", \"pos\": "\
           "\""$ppos"\""$visibility" }"\
          $sepp\n')
         ppos+=1
 
       elif ['$type']=='value'
-        ('"      { \"type\": \"value\", \"value\": \""{/$arg0}"\", \"pos\": \""$ppos"\""$visibility" }"$sepp\n')
+        ('"      { \"type\": \"value\", \"value\": \""{/$all_args}"\", \"pos\": \""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
       else # Unknown parameter
