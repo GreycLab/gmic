@@ -53481,7 +53481,7 @@ fx_blackandwhite :
   if $22 n 0,255 fi
   if $21 to_pseudogray $21,1 fi
 
-#@gui Charcoal [new] : fx_charcoal, fx_charcoal(0)
+#@gui Charcoal : fx_charcoal, fx_charcoal(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
 # Render an image as a charcoal drawing on textured paper.
 #@gui : "}, sep = separator()
@@ -53493,22 +53493,22 @@ fx_blackandwhite :
 #@gui : Local Contrast (%) = float(30,0,100)
 #@gui : sep = separator()
 #@gui : note = note("<small><span color="#CC3300"><b>Strokes:</b></span></small>")
-#@gui : Stroke Length (px) = float(24,0,100)
-#@gui : Stroke Width (px) = float(1.5,0.5,8)
-#@gui : Stroke Angle (deg.) = float(45,-90,90)
-#@gui : Angle Variation (deg.) = float(10,0,90)
-#@gui : Crossing Angle (deg.) = float(60,0,90)
-#@gui : Follow Contours (%) = float(40,0,100)
-#@gui : Grain Amount (%) = float(45,0,100)
-#@gui : Smudging (%) = float(35,0,100)
+#@gui : Stroke Length (px) = ~float(24,0,100)
+#@gui : Stroke Width (px) = ~float(1.5,0.5,8)
+#@gui : Stroke Angle (deg.) = ~float(45,-90,90)
+#@gui : Angle Variation (deg.) = ~float(10,0,90)
+#@gui : Crossing Angle (deg.) = ~float(60,0,90)
+#@gui : Follow Contours (%) = ~float(40,0,100)
+#@gui : Grain Amount (%) = ~float(45,0,100)
+#@gui : Smudging (%) = ~float(35,0,100)
 #@gui : sep = separator()
 #@gui : note = note("<small><span color="#CC3300"><b>Edges:</b></span></small>")
-#@gui : Edge Strength (%) = float(50,0,100)
-#@gui : Edge Thickness (px) = float(1.5,0.5,8)
+#@gui : Edge Strength (%) = ~float(50,0,100)
+#@gui : Edge Thickness (px) = ~float(1.5,0.5,8)
 #@gui : sep = separator()
 #@gui : note = note("<small><span color="#CC3300"><b>Paper and Colors:</b></span></small>")
-#@gui : Paper Texture (%) = float(35,0,100)
-#@gui : Paper Grain Size (px) = float(2,0.5,10)
+#@gui : Paper Texture (%) = ~float(35,0,100)
+#@gui : Paper Grain Size (px) = ~float(2,0.5,10)
 #@gui : Charcoal Color = color(30,28,28)
 #@gui : Paper Color = color(244,241,232)
 #@gui : sep = separator()
@@ -53527,7 +53527,7 @@ fx_charcoal :
       W,H:=w,h
 
       # Tone adjustment (luminance stays in [0,255]).
-      if $smooth_ bilateral $smooth_,20 fi
+      if $smooth_ guided {2*$smooth_},100 fi # Edge-preserving, much faster than 'bilateral'
       if $local
         +b. 2%
         f.. "i + 2*$local%*(i - i#-1)"
@@ -53605,13 +53605,18 @@ fx_charcoal :
 # Noise smeared along the strokes. Input: doubled angles. Arguments: angle_offset,length,width.
 _fx_charcoal_strokes :
   W,H:=w,h
-  $W,$H,1,3,"th = 0.5*atan2(i(#0,x,y,0,1),i(#0,x,y)) + $1°;
-             u = cos(th);
-             v = sin(th);
-             [ u*u,u*v,v*v ]"
-  $W,$H,1,1,g
-  b. {0.4*max(0,$3-0.5)}
-  if $2 smooth. [-2],{$2^2/8},0.8,30,2,0,1 fi
+  # Broad strokes have no fine detail: compute them at a lower resolution.
+  k:=cut(1.5/$3,0.25,1)
+  sW,sH:=max(1,round($k*$W)),max(1,round($k*$H))
+  if $k<1 +r. $sW,$sH,1,2,3 fi
+  $sW,$sH,1,3,"th = 0.5*atan2(i(#-1,x,y,0,1),i(#-1,x,y)) + $1°;
+               u = cos(th);
+               v = sin(th);
+               [ u*u,u*v,v*v ]"
+  $sW,$sH,1,1,g
+  b. {0.4*max(0,$k*$3-0.5)}
+  if $2 smooth. [-2],{($k*$2)^2/8},0.8,90,2,0,1 fi
+  if $k<1 r. $W,$H,1,1,3 fi
   f. "(i - ia)/max(1e-5,sqrt(iv))"
   k.
 
