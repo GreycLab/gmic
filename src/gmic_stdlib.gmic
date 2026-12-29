@@ -9538,7 +9538,7 @@ _gmd_write :
 
 #@cli parse_gui : _outputmode,_{ * | filter_name}
 #@cli : Parse selected filter definitions and generate info about filters in selected output mode.
-#@cli : 'outputmode' can be { gmicol | images | json | list | print | strings | update | zart }.\n
+#@cli : 'outputmode' can be { images | json | list | print | strings | update | zart }.\n
 #@cli : It is possible to define a custom output mode, by implementing the following commands
 #@cli : ('outputmode' must be replaced by the name of the custom user output mode):
 #@cli : . 'parse_gui_outputmode' : A command that outputs the parsing information with a custom format.
@@ -9991,8 +9991,9 @@ parse_gui_parseparams_thumbnails : u 1 # Tell parser to parse filter parameters
 parse_gui_thumbnails :
   e "  >> Generate output, in 'thumbnails' mode.\n"
   if !isdir('thumbnails') createdir thumbnails fi
-  sp landscape rs ,256 r 256,256,1,3,0,0,0.5,0.5 store img
-  _preview_area_width,_preview_area_height=256
+  if isfile('default_image_00.png') default_image_00.png else sp colorful fi
+  rs ,200 r 200,200,1,3,0,0,0.5,0.5 store img
+  _preview_area_width,_preview_area_height=200
 
   repeat $_nb_filters { f=$>
     nb$f=${_f${f}_nb_params}
@@ -10049,7 +10050,9 @@ parse_gui_thumbnails :
           fi
           repeat ${_f${f}_p${p}_nb_args} { a=$> pipeline.=$c${_f${f}_p${p}_a${a}} c=, }
         elif ['$type']=='point'
-          pipeline.=$c$arg0,${_f${f}_p${p}_a1} c=,
+          arg1,arg2=${_f${f}_p${p}_a1},${_f${f}_p${p}_a2}
+          if ['$arg2']==0" || "0$arg2>=0 x,y=$arg0,$arg1 else x,y=nan,nan fi
+          pipeline.=$c$x,$y c=,
         fi
       }
     fi
@@ -10062,7 +10065,7 @@ parse_gui_thumbnails :
       }
     fi
 
-    if !$! $img gui_no_preview , fi
+    if !$! $img /. 2 fi # gui_no_preview , fi
     c. 0,255 rs. 200,200,2 r. 100%,100%,1,{min(s,4)} to_rgba. r. 200,200,1,4,0,0,0.5,0.5
     if {*} w. ${"fitscreen ."} fi
     o. $file_out rm.
@@ -10292,7 +10295,7 @@ parse_gui_json :
   current_category=
   N:=$_nb_filters-1
   repeat $_nb_filters { f=$>
-    e "\r  >> "$_vt100_c[#$f/$N]$_vt100_n" "{`s=vector48(_'" "');copy(s,['${_f${f}_path}${_f${f}_name}']);s`}
+    e "\r  >> "$_vt100_c[\#$f/$N]$_vt100_n" "{`s=vector48(_'" "');copy(s,['${_f${f}_path}${_f${f}_name}']);s`}
 
     # Manage categories.
     0 => {`s=['${_f${f}_path}'];s[0,size(s)-1]`} _parse_gui_json[] {b} path=${} rm.
@@ -10312,26 +10315,39 @@ parse_gui_json :
     locale=en
     if narg(${_f${f}_locale}) locale=${_f${f}_locale} fi
 
-    ('"    {\n      \"name\": \""$fname"\", \"lang\": \""$locale"\", \"command\": \""${_f${f}_command}"\", "\
-      "\"command_preview\": \""${_f${f}_command_preview}"\", \"parameters\": [\n"')
+    ('"    {\n      \"name\": \""$fname"\", "\
+                   "\"lang\": \""$locale"\", "\
+                   "\"command\": \""${_f${f}_command}"\", "\
+                   "\"command_preview\": \""${_f${f}_command_preview}"\", "\
+                   "\"zoom_factor\": \""${_f${f}_zoom_factor}"\", "\
+                   "\"preview_accuracy\": \""${_f${f}_preview_accuracy}"\", "\
+                   "\"parameters\": [\n"')
 
     sepf={`$<?_',':0`}
     ppos=1
+    pcol=0
     repeat ${_f${f}_nb_params} { p=$>
       _parse_gui_json[] ${_f${f}_p{$p}_name} name={/${}}
       type=${_f${f}_p{$p}_type}
       nbargs=${_f${f}_p{$p}_nb_args}
-      arg0= repeat $nbargs { ('${_f${f}_p${p}_a$>}') autocrop. {'\"'} _parse_gui_json[] {t} arg$>=${} rm. }
+      c,all_args,arg0=
+      repeat $nbargs {
+        ('${_f${f}_p${p}_a$>}') autocrop. {'\"'} _parse_gui_json[] {t}
+          arg$>=${} all_args.=$c${} c=, rm.
+      }
       sepp={`$<?_',':0`}
       if narg(${_f${f}_p{$p}_visibility})
         visibility=", \"visibility\": \""${_f${f}_p{$p}_visibility}"\""
+        if narg(${_f${f}_p{$p}_propagation})
+          visibility.=", \"propagation\": \""${_f${f}_p{$p}_propagation}"\""
+        fi
       else
         visibility=
       fi
 
       if ['$type']=='bool'
         if lowercase(['$arg0'])=='false' arg0=0 elif lowercase(['$arg0'])=='true' arg0=1 elif !isnum($arg0) arg0=0 fi
-        ('"      { \"type\": \"bool\", \"name\": \""$name"\", \"default\": \""$arg0"\", \"pos\": "\
+        ('"      { \"type\": \"bool\", \"name\": \""$name"\", \"value\": \""$arg0"\", \"pos\": "\
           "\""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
@@ -10342,39 +10358,39 @@ parse_gui_json :
         ppos+=1
 
       elif ['$type']=='choice'
-        default=0 n=0 choices=
-        l[] { if isnum($arg0)&&isint($arg0) default=$arg0 n+=1 fi onfail }
+        value=0 n=0 choices=
+        l[] { if isnum($arg0)&&isint($arg0) value=$arg0 n+=1 fi onfail }
         c= repeat $nbargs-$n { a=$> choices.=${c}"\""$>"\": \""${arg{$n+$a}}"\"" c=", " }
-        ('"      { \"type\": \"choice\", \"name\": \""$name"\", \"default\": \""$default"\", \"pos\": \""$ppos"\", "\
+        ('"      { \"type\": \"choice\", \"name\": \""$name"\", \"value\": \""$value"\", \"pos\": \""$ppos"\", "\
           "\"choices\": { "$choices" }"$visibility" }"$sepp\n')
         ppos+=1
 
       elif ['$type']=='color'
         if $nbargs==1" && "['$arg0'][0]==_'#' # Convert colors specified as '#RRGGBB[AA]'
-          l[] { ('$arg0') autocrop. {'#'} s x,-2 nbargs=$! repeat $! { a=$> hex2dec {$>,t} arg$a=${} } rm }
+          l[] { ('$arg0') autocrop. {'\#'} s x,-2 nbargs=$! repeat $! { a=$> hex2dec {$>,t} arg$a=${} } rm }
         fi
         args= c= repeat $nbargs { a=$> args.=$c${arg$a} c="," }
-        ('"      { \"type\": \"color\", \"name\": \""$name"\", \"default\": \""$args"\", \"pos\": "\
+        ('"      { \"type\": \"color\", \"name\": \""$name"\", \"value\": \""$args"\", \"pos\": "\
           "\""$ppos"\""$visibility" }"$sepp\n')
         ppos+=$nbargs
 
       elif ['$type']=='int'
-        ('"      { \"type\": \"int\", \"name\": \""$name"\", \"default\": \""$arg0"\", \"min\": \""$arg1"\", "\
+        ('"      { \"type\": \"int\", \"name\": \""$name"\", \"value\": \""$arg0"\", \"min\": \""$arg1"\", "\
           "\"max\": \""$arg2"\", \"pos\": \""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
       elif ['$type']=='float'
-         ('"      { \"type\": \"float\", \"name\": \""$name"\", \"default\": \""$arg0"\", \"min\": \""$arg1"\", "\
+         ('"      { \"type\": \"float\", \"name\": \""$name"\", \"value\": \""$arg0"\", \"min\": \""$arg1"\", "\
            "\"max\": \""$arg2"\", \"pos\": \""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
       elif isin(['$type'],'file','filein','fileout')
-        ('"      { \"type\": \"file\", \"name\": \""$name"\", \"default\": \""{/$arg0}"\", \"pos\": "\
+        ('"      { \"type\": \"file\", \"name\": \""$name"\", \"value\": \""{/$all_args}"\", \"pos\": "\
           "\""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
       elif ['$type']=='folder'
-        ('"      { \"type\": \"folder\", \"name\": \""$name"\", \"default\": \""{/$arg0}"\", \"pos\": "\
+        ('"      { \"type\": \"folder\", \"name\": \""$name"\", \"value\": \""{/$all_args}"\", \"pos\": "\
           "\""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
@@ -10389,24 +10405,37 @@ parse_gui_json :
           "\""$align"\""$visibility" }"$sepp\n')
 
       elif ['$type']=='note'
-        ('"      { \"type\": \"note\", \"text\": \""{/$arg0}"\""$visibility" }"$sepp\n')
+        ('"      { \"type\": \"note\", \"text\": \""{/$all_args}"\""$visibility" }"$sepp\n')
 
       elif ['$type']=='point'
-        ('"      { \"type\": \"point\", \"name\": \""$name"\", \"position\": \""$arg0,$arg1"\", \"pos\": "\
-          "\""$ppos"\""$visibility" }"$sepp\n')
+        if $nbargs<2 arg0,arg1=50,50 fi # Coordinates
+        if $nbargs<3 arg2=0 fi # Removable
+        if $nbargs<6 # Red,Green,Blue
+          arg3,arg4,arg5:="$pcol<7?arg0($pcol,[ 255,255,255 ],[ 255,0,0 ],[ 0,255,0 ],[ 64,64,255 ],[ 0,255,255 ],
+                                              [ 255,0,255 ],[ 255,255,0 ]):v([ 64,64,64 ],[ 191,191,191 ])"
+          pcol+=1
+        fi
+        if $nbargs<7 arg6=255 fi # Alpha
+        if $nbargs<8 arg7=10 fi # Radius
+        ('"      { \"type\": \"point\", \"name\": \""$name"\", \"value\": \""$arg0,$arg1"\", "\
+          "\"removable\": \""$arg2"\","\
+          "\"red\": \""$arg3"\", \"green\": \""$arg4"\", \"blue\": \""$arg5"\", "\
+          "\"alpha\": \""$arg6"\", "\
+          "\"radius\": \""$arg7"\", "\
+          "\"pos\": \""$ppos"\""$visibility" }"$sepp\n')
         ppos+=2
 
       elif ['$type']=='separator'
         ('"      { \"type\": \"separator\""$visibility" }"$sepp\n')
 
       elif ['$type']=='text'
-        ('"      { \"type\": \"text\", \"name\": \""$name"\", \"default\": \""{/$arg0}"\", \"pos\": "\
+        ('"      { \"type\": \"text\", \"name\": \""$name"\", \"value\": \""{/$all_args}"\", \"pos\": "\
           "\""$ppos"\""$visibility" }"\
          $sepp\n')
         ppos+=1
 
       elif ['$type']=='value'
-        ('"      { \"type\": \"value\", \"value\": \""{/$arg0}"\", \"pos\": \""$ppos"\""$visibility" }"$sepp\n')
+        ('"      { \"type\": \"value\", \"value\": \""{/$all_args}"\", \"pos\": \""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
       else # Unknown parameter
@@ -10439,182 +10468,6 @@ _parse_gui_json :
     u {t} rm
     onfail u "" rm
   }
-
-#
-# Implements 'gmicol' mode for command 'parse_gui'.
-#
-parse_gui_parseparams_gmicol : u 1 # Tell parser to parse filter parameters
-parse_gui_trigger_gmicol :
-  foreach { # Keep only 1-level directories
-    => {`s=[['{n}'],0];p=find(s,_'/',size(s)-1,0);p>=0?(p=find(s,_'/',p-1,0);p>0?copy(s,s[p+1],size(s)-p));s`}
-  }
-  sort_list +,n
-
-parse_gui_gmicol :
-  e "  >> Generate output, in 'gmicol' mode.\n"
-  ('"<?xml version=\"1.0\"?>\n"\
-    "<!--\n"\
-    "   -\n"\
-    "   -  File         : gmicol.xml\n"\
-    "   -                 ( G'MIC filter file, in XML format )\n"\
-    "   -\n"\
-    "   -  Description  : Filter definition for G'MIC Online, for version "${strver" "$_version,$_prerelease}".\n"\
-    "   -                 ( https://gmic.eu )\n"\
-    "   -\n"\
-    "   -  License      : CeCILL v2.1\n"\
-    "   -                 ( https://cecill.info/licences/Licence_CeCILL_V2.1-en.html )\n"\
-    "   -\n"\
-    "   -  Generated on : "${-date}", "${-time}\n\
-    "   -\n"\
-    "   -->\n\n"\
-    "<categories>\n"')
-
-  current_category=
-  N:=$_nb_filters-1
-  repeat $_nb_filters { f=$>
-    e "\r  >> "$_vt100_c[#$f/$N]$_vt100_n" "{`s=vector48(_'" "');copy(s,['${_f${f}_path}${_f${f}_name}']);s`}
-
-    # Manage categories.
-    0 => {`s=['${_f${f}_path}'];s[0,size(s)-1]`} ('{b}') _gmd_ascii2html. path={t} rm[-2,-1]
-    if ['$current_category']!=['$path']
-      if ['$current_category']!=0 ('"\n</category>\n"') fi
-      ('"\n<!-- Category: "$path" -->\n<category name=\""$path"\">\n"')
-      current_category=$path
-    fi
-
-    # Filter definition.
-    ('${_f${f}_name}') _gmd_ascii2html. fname={t} rm.
-
-    locale=en
-    if narg(${_f${f}_locale}) locale=${_f${f}_locale} fi
-    zoom_factor=
-    if narg(${_f${f}_zoom_factor}) zoom_factor=" zoom_factor=\""${_f${f}_zoom_factor}"\"" fi
-    zoom_accurate=
-    if ${_f${f}_preview_accuracy}!=0 zoom_accurate=" preview_accuracy=\""${_f${f}_preview_accuracy}"\"" fi
-
-    ('"\n  <!-- Filter: "$fname" -->\n"\
-      "  <filter name=\""$fname"\" command=\""${_f${f}_command}"\" preview_command=\""${_f${f}_command_preview}"\""\
-      $zoom_factor$zoom_accurate">\n"')
-
-    sepf={`$<?_',':0`}
-    repeat ${_f${f}_nb_params} { p=$>
-      ({'${_f${f}_p{$p}_name}'}) _gmd_ascii2html. name={t} rm.
-      type=${_f${f}_p{$p}_type}
-      nbargs=${_f${f}_p{$p}_nb_args}
-      arg0= repeat $nbargs { ('${_f${f}_p${p}_a$>}') autocrop. {'\"'} _gmd_ascii2html. arg$>={/{t}} rm. }
-      sepp={`$<?_',':0`}
-
-      visibility=${_f${f}_p{$p}_visibility}
-      if !narg($visibility) visibility=1 fi
-      if $visibility!=1 visibility=" visibility=\""$visibility"\"" else visibility= fi
-
-      responsivity=${_f${f}_p{$p}_responsivity}
-      if !narg($responsivity) responsivity=1 fi
-      if $responsivity!=1 responsivity=" responsivity=\""$responsivity"\"" else responsivity= fi
-
-      randomizable=${_f${f}_p{$p}_randomizable}
-      if !narg($randomizable) randomizable=0 fi
-      if $randomizable!=0 randomizable=" randomizable=\""$randomizable"\"" else randomizable= fi
-
-      if ['$type']=='bool'
-        if lowercase(['$arg0'])=='false' arg0=0 elif lowercase(['$arg0'])=='true' arg0=1 elif !isnum($arg0) arg0=0 fi
-        ('"    <bool name=\""$name"\" value=\""$arg0"\""$randomizable$responsivity$visibility"/>\n"')
-
-      elif ['$type']=='button'
-        if !$nbargs arg0=0.5 fi
-        ('"    <button name=\""$name"\" alignment=\""$arg0"\""$randomizable$responsivity$visibility"/>\n"')
-
-      elif ['$type']=='choice'
-        default=0 n=0 choices=
-        l[] { if isnum($arg0)&&isint($arg0) default=$arg0 n+=1 fi onfail }
-        ('"    <choice name=\""$name"\" value=\""$default"\""$randomizable$responsivity$visibility">\n"')
-        repeat $nbargs-$n { a=$>
-          choice=${arg{$n+$a}}
-          ('"      <item name=\""$choice"\"/>\n"')
-        }
-        ('"    </choice>\n"')
-
-      elif ['$type']=='color'
-        if $nbargs==1" && "['$arg0'][0]==_'#' # Convert colors specified as '#RRGGBB[AA]'
-          l[] { ('$arg0') autocrop. {'#'} s x,-2 nbargs=$! repeat $! { a=$> hex2dec {$>,t} arg$a=${} } rm }
-        fi
-        if $nbargs>3
-          ('"    <rgba name=\""$name"\" red=\""$arg0"\" green=\""$arg1"\" blue=\""$arg2"\" alpha=\""$arg3"\""\
-            $randomizable$responsivity$visibility"/>\n"')
-        else
-          ('"    <rgb name=\""$name"\" red=\""$arg0"\" green=\""$arg1"\" blue=\""$arg2"\""\
-            $randomizable$responsivity$visibility"/>\n"')
-        fi
-
-      elif ['$type']=='int'
-         ('"    <int name=\""$name"\" value=\""$arg0"\" min=\""$arg1"\" max=\""$arg2"\""\
-           $randomizable$responsivity$visibility"/>"\n')
-
-      elif ['$type']=='float'
-         ('"    <float name=\""$name"\" value=\""$arg0"\" min=\""$arg1"\" max=\""$arg2"\""\
-           $randomizable$responsivity$visibility"/>"\n')
-
-      elif isin(['$type'],'file','filein','fileout')
-        ('"    <file name=\""$name"\" value=\""$arg0"\""$randomizable$responsivity$visibility"/>\n"')
-
-      elif ['$type']=='folder'
-        ('"    <folder name=\""$name"\" value=\""$arg0"\""$randomizable$responsivity$visibility"/>\n"')
-
-      elif ['$type']=='link'
-        align=0 name= url= n=0
-        l[] { if isnum($arg0) align=$arg0 n+=1 fi onfail }
-        if $nbargs-$n>1 name=${arg$n} url=${arg{$n+1}}
-        else url,name=${arg$n}
-        fi
-        ('"    <link name=\""$name"\" href=\""$url"\" alignment=\""$align"\""$visibility"/>\n"')
-
-      elif ['$type']=='note'
-        ('"    <note name=\""$name"\""$visibility">\n"$arg0"\n    </note>"\n')
-
-      elif ['$type']=='point'
-
-        if ['$name']=='Preview\ Split' # Replace 'Preview Split' by a value
-          ('"    <value name=\""$name" (X)\" value=\"50\"/>\n"')
-          ('"    <value name=\""$name" (Y)\" value=\"50\"/>\n"')
-        else
-          if $nbargs>2 removable=" removable=\""$arg2"\"" else removable= fi
-          if $nbargs>3 burst=" burst=\""$arg3"\"" else burst= fi
-          if $nbargs>4 red=" red=\""$arg4"\"" else red= fi
-          if $nbargs>5 green=" green=\""$arg5"\"" else green= fi
-          if $nbargs>6 blue=" blue=\""$arg6"\"" else blue= fi
-          if $nbargs>7 alpha=" alpha=\""$arg7"\"" else alpha= fi
-          if $nbargs>8 radius=" radius=\""$arg8"\"" else radius= fi
-            ('"    <point name=\""$name"\" x=\""$arg0"\" y=\""$arg1"\""$removable$burst$red$green$blue$alpha\
-             $randomizable$responsivity$visibility"/>\n"')
-        fi
-
-      elif ['$type']=='separator'
-        ('"    <separator"$visibility"/>\n"')
-
-      elif ['$type']=='text'
-        multiline=0 n=0
-        l[] { if isnum($arg0) multiline=$arg0 n+=1 fi onfail }
-        ('"    <text name=\""$name"\" multiline=\""$multiline"\""\
-          $randomizable$responsivity$visibility">"')
-        if ['${arg$n}']!=0
-          if $multiline ({'\n${arg$n}\n</text>\n'}) else ({'${arg$n}</text>\n'}) fi
-        else ('"</text>\n"') fi
-
-      elif ['$type']=='value'
-        ('"    <value name=\""$name"\" value=\""$arg0"\"/>\n"')
-
-      else # Unknown parameter
-        ('"    <unknown name=\"$name\"/>\n"')
-      fi
-
-    }
-    ('"  </filter>\n"')
-  }
-  if ['$current_category']!=0 ('"\n</category>\n"') fi
-  ('"\n</categories>"')
-  y a y html2utf8
-  replace_str "<separator/>\n    <value","<value"
-  e "\r  >> "${_vt100_g}{`s=vector64(_'" "');copy(s,'"Output done!"');s`}$_vt100_n
 
 #
 # Implements 'strings' mode for command 'parse_gui'.
@@ -13126,524 +12979,60 @@ __gallery :
   else arrange AH
   fi
 
-# Generate data files for the G'MIC Online website.
-update_gmicol :
-  e[^-1] "Generate XML file and thumbnails for the G'MIC Online website."
+# Generate data files for the G'MIC Studio service.
+update_gmic_studio :
+  e[^-1] "Generate JSON file and thumbnails for the 'G'MIC Studio' web service."
   filename=$_path_rc/update$_version.gmic
   if !isfile('$filename') up fi
   rm it $filename
 
-  # Generate XML file.
-  m "parse_gui_trigger_gmicol : _update_gmicol $*"
-  v + +parse_gui. gmicol v -
-  um parse_gui_trigger_gmicol
-  ot. gmicol.xml
+  # Generate JSON file.
+  m "parse_gui_trigger_json : _update_gmic_studio $*"
+  v + +parse_gui. json v -
+  um parse_gui_trigger_json
+  ot. gmic_studio.json
   rm.
 
   # Generate thumbnails.
-  m "parse_gui_trigger_thumbnails : _update_gmicol $*"
+  m "parse_gui_trigger_thumbnails : _update_gmic_studio $*"
   w[] v + parse_gui thumbnails v -
   um parse_gui_trigger_thumbnails
 
-_update_gmicol : # Keep only a subset of existing filters
+_update_gmic_studio : # Keep only a subset of existing filters
   nmd 3,\
-  "About/♥ Support Us ! ♥",\
-  "About/About G'MIC",\
-  "Arrays & Tiles/Array [Faded]",\
-  "Arrays & Tiles/Array [Mirrored]",\
-  "Arrays & Tiles/Array [Random Colors]",\
-  "Arrays & Tiles/Array [Random]",\
-  "Arrays & Tiles/Array [Regular]",\
-  "Arrays & Tiles/Ascii Art",\
-  "Arrays & Tiles/Chessboard",\
-  "Arrays & Tiles/Dices",\
-  "Arrays & Tiles/Grid [Cartesian]",\
-  "Arrays & Tiles/Grid [Hexagonal]",\
-  "Arrays & Tiles/Grid [Triangular]",\
-  "Arrays & Tiles/Loose Photos",\
-  "Arrays & Tiles/Make Seamless [Diffusion]",\
-  "Arrays & Tiles/Make Seamless [Patch-Based]",\
-  "Arrays & Tiles/Ministeck",\
-  "Arrays & Tiles/Puzzle",\
-  "Arrays & Tiles/Shuffle Patches",\
-  "Arrays & Tiles/Taquin",\
-  "Arrays & Tiles/Tileable Rotation",\
-  "Arrays & Tiles/Tiled Isolation",\
-  "Arrays & Tiles/Tiled Normalization",\
-  "Arrays & Tiles/Tiled Parameterization",\
-  "Arrays & Tiles/Tiled Random Shifts",\
-  "Arrays & Tiles/Tiled Rotation",\
-  "Artistic/Angoisse Anguish",\
-  "Artistic/Aurora",\
-  "Artistic/Barbouillage Paint Daub",\
-  "Artistic/Black Crayon Graffiti",\
-  "Artistic/Blockism",\
-  "Artistic/Bokeh",\
-  "Artistic/Brushify",\
-  "Artistic/Cartoon",\
-  "Artistic/Circle Abstraction",\
-  "Artistic/Color Abstraction Paint",\
-  "Artistic/Colored Pencils",\
-  "Artistic/Comic Book",\
-  "Artistic/Cubism",\
-  "Artistic/Cutout",\
-  "Artistic/Diffusion Tensors",\
-  "Artistic/Dream Smoothing",\
-  "Artistic/Ellipsionism",\
-  "Artistic/Felt Pen",\
+  "About/Download External Data",\
+  "About/Privacy Notice",\
+  "About/Release Notes",\
+  "About/Send Feedback",\
+  "About/What's New?",\
+  "Artistic/Doodle",\
+  "Artistic/Comicbook",\
   "Artistic/Finger Paint",\
-  "Artistic/Fractalize",\
-  "Artistic/Ghost",\
-  "Artistic/Graphic Boost",\
-  "Artistic/Graphic Novel",\
-  "Artistic/Hard Sketch",\
-  "Artistic/Highlight Bloom",\
-  "Artistic/Hope Poster",\
-  "Artistic/Hough Sketch",\
-  "Artistic/Illustration Look",\
-  "Artistic/Kuwahara",\
-  "Artistic/Lineart",\
-  "Artistic/Lylejk's Painting",\
-  "Artistic/Make Squiggly",\
-  "Artistic/Marker Drawing",\
-  "Artistic/Marquetry",\
-  "Artistic/Paint With Brush",\
-  "Artistic/Painting",\
-  "Artistic/Photoillustration",\
-  "Artistic/Polygonize [Delaunay]",\
-  "Artistic/Polygonize [Energy]",\
-  "Artistic/Poster Edges",\
-  "Artistic/Posterize",\
-  "Artistic/Posterized Dithering",\
-  "Artistic/Quadtree Variations",\
-  "Artistic/Risograph",\
-  "Artistic/Rodilius",\
-  "Artistic/Sharp Abstract",\
-  "Artistic/Simple Noise Canvas",\
-  "Artistic/Skeletik",\
-  "Artistic/Sketch",\
-  "Artistic/Smooth Abstract",\
-  "Artistic/Stringify",\
-  "Artistic/Stylize",\
-  "Artistic/Vector Painting",\
-  "Artistic/Warhol",\
-  "Black & White/B&W Stencil",\
-  "Black & White/Black & White",\
-  "Black & White/Charcoal",\
-  "Black & White/Colorize [with Colormap]",\
-  "Black & White/Colorize Lineart [Auto-Fill]",\
-  "Black & White/Colorize Lineart [Smart Coloring]",\
-  "Black & White/Dithering",\
-  "Black & White/Emboss",\
-  "Black & White/Engrave",\
-  "Black & White/Filaments",\
-  "Black & White/Freaky B&W",\
-  "Black & White/Ink Wash",\
-  "Black & White/Multi-Layer Etch",\
-  "Black & White/Pencil",\
-  "Black & White/Pencil Portrait",\
-  "Black & White/Stamp",\
-  "Black & White/Threshold Etch",\
-  "Colors/Abstraction",\
-  "Colors/Auto Balance",\
-  "Colors/Basic Adjustments",\
-  "Colors/Boost Chromaticity",\
-  "Colors/Boost-Fade",\
-  "Colors/Brightness",\
-  "Colors/Channel Processing",\
-  "Colors/CMYK Tone",\
-  "Colors/Color Balance",\
-  "Colors/Color Blindness",\
-  "Colors/Color Grading",\
-  "Colors/Color Temperature",\
-  "Colors/Colormap",\
-  "Colors/Contrast",\
-  "Colors/Customize CLUT",\
-  "Colors/Dark Sky",\
-  "Colors/Equalize HSI-HSL-HSV",\
-  "Colors/Equalize HSV",\
-  "Colors/HSL Adjustment",\
-  "Colors/HSV Select",\
-  "Colors/Hue Lighten-Darken",\
-  "Colors/LMS Adjustment",\
-  "Colors/Local Contrast",\
-  "Colors/Metallic Look",\
-  "Colors/Mixer [CMYK]",\
-  "Colors/Mixer [Generic]",\
-  "Colors/Mixer [HSV]",\
-  "Colors/Mixer [Lab]",\
-  "Colors/Mixer [PCA]",\
-  "Colors/Mixer [RGB]",\
-  "Colors/Mixer [YCbCr]",\
-  "Colors/Normalize Brightness",\
-  "Colors/Retinex",\
-  "Colors/Retro Fade",\
-  "Colors/RGB Tone",\
-  "Colors/Saturation EQ",\
-  "Colors/Select-Replace Color",\
-  "Colors/Selective Desaturation",\
-  "Colors/Sepia",\
-  "Colors/Softlight",\
-  "Colors/Specific Saturation",\
-  "Colors/Temperature Balance",\
-  "Colors/Tone Presets",\
-  "Colors/Tune HSV Colors",\
-  "Colors/User-Defined",\
-  "Colors/Vintage Style",\
-  "Colors/Zone System",\
-  "Contours/Convolve",\
-  "Contours/Curvature",\
-  "Contours/Difference of Gaussians",\
-  "Contours/Distance Transform",\
-  "Contours/Edge",\
-  "Contours/Edges",\
-  "Contours/Edges (Canny)",\
-  "Contours/Edges Offsets",\
-  "Contours/Gradient Norm",\
-  "Contours/Gradient RGB",\
-  "Contours/Isophotes",\
-  "Contours/Laplacian",\
-  "Contours/Local Orientation",\
-  "Contours/Morphological Filter",\
-  "Contours/Segmentation",\
-  "Contours/Skeleton",\
-  "Contours/Super-Pixels",\
-  "Contours/Thin Edges",\
-  "Deformations/Breaks",\
-  "Deformations/Cartesian Transform",\
-  "Deformations/Circle Transform",\
-  "Deformations/Conformal Maps",\
-  "Deformations/Continuous Droste",\
-  "Deformations/Crease",\
-  "Deformations/Distort Lens",\
-  "Deformations/Drop Water",\
-  "Deformations/Equirectangular to Nadir-Zenith",\
-  "Deformations/Euclidean - Polar",\
-  "Deformations/Fish-Eye",\
-  "Deformations/Flower",\
-  "Deformations/Glass Door",\
-  "Deformations/Kaleidoscope [Blended]",\
-  "Deformations/Kaleidoscope [Polar]",\
-  "Deformations/Kaleidoscope [Reptorian-Polar]",\
-  "Deformations/Kaleidoscope [Symmetry]",\
-  "Deformations/Logarithmic Distortion",\
-  "Deformations/Moon2panorama",\
-  "Deformations/Perspective",\
-  "Deformations/Pixel Push",\
-  "Deformations/Pointcaré Disk",\
-  "Deformations/Point Warp",\
-  "Deformations/Polar Transform",\
-  "Deformations/Quadrangle",\
-  "Deformations/Raindrops",\
-  "Deformations/Random",\
-  "Deformations/Reflection",\
-  "Deformations/Ripple",\
-  "Deformations/Seamcarve",\
-  "Deformations/Sphere",\
-  "Deformations/Spherize",\
-  "Deformations/Square to Circle",\
-  "Deformations/Stereographic Projection",\
-  "Deformations/Symmetrize",\
-  "Deformations/Textured Glass",\
-  "Deformations/Twirl",\
-  "Deformations/Water",\
-  "Deformations/Wave",\
-  "Deformations/Wind",\
-  "Deformations/Zoom",\
-  "Degradations/Add Grain",\
-  "Degradations/Blur [Angular]",\
-  "Degradations/Blur [Bloom]",\
-  "Degradations/Blur [Depth-Of-Field]",\
-  "Degradations/Blur [Gaussian]",\
-  "Degradations/Blur [Glow]",\
-  "Degradations/Blur [Linear]",\
-  "Degradations/Blur [Multidirectional]",\
-  "Degradations/Blur [Radial]",\
-  "Degradations/Blur [Splinter]",\
-  "Degradations/Chromatic Aberrations",\
-  "Degradations/CRT Phosphors",\
-  "Degradations/CRT Scanlines",\
-  "Degradations/CRT Sub-pixels",\
-  "Degradations/Dirty",\
-  "Degradations/Flip & Rotate Blocks",\
-  "Degradations/Fragment Blur",\
-  "Degradations/JPEG Artefacts",\
-  "Degradations/Lomo",\
-  "Degradations/Mess with Bits",\
-  "Degradations/Noise [Additive]",\
-  "Degradations/Noise [Gradient]",\
-  "Degradations/Noise [Perlin]",\
-  "Degradations/Noise [Spread]",\
-  "Degradations/Old-Movie Stripes",\
-  "Degradations/Oldschool 8bits",\
-  "Degradations/Pixel Sort",\
-  "Degradations/Rain & Snow",\
-  "Degradations/Random Shade Stripes",\
-  "Degradations/Rebuild From Similar Blocks",\
-  "Degradations/Scanlines",\
-  "Degradations/Self Glitching",\
-  "Degradations/Streak",\
-  "Degradations/UltraWarp++++",\
-  "Degradations/Visible Watermark",\
-  "Degradations/Warp by Intensity",\
-  "Details/Constrained Sharpen",\
-  "Details/DCP Dehaze",\
-  "Details/Details Equalizer",\
-  "Details/Dynamic Range Increase",\
-  "Details/Easy Skin Retouch",\
-  "Details/Emboss-Relief",\
-  "Details/Equalize Local Histograms",\
-  "Details/Freaky Details",\
-  "Details/High Pass",\
-  "Details/Local Contrast Enhancement",\
-  "Details/Local Normalization",\
-  "Details/Local Processing",\
-  "Details/Local Variance Normalization",\
-  "Details/Magic Details",\
-  "Details/Make Up",\
-  "Details/Mighty Details",\
-  "Details/Portrait Retouching",\
-  "Details/Pyramid Processing",\
-  "Details/Quick Tonemap",\
-  "Details/Sharpen [Alpha]",\
-  "Details/Sharpen [Deblur]",\
-  "Details/Sharpen [Gold-Meinel]",\
-  "Details/Sharpen [Gradient]",\
-  "Details/Sharpen [Hessian]",\
-  "Details/Sharpen [Inverse Diffusion]",\
-  "Details/Sharpen [Multiscale]",\
-  "Details/Sharpen [Octave Sharpening]",\
-  "Details/Sharpen [Richardson-Lucy]",\
-  "Details/Sharpen [Shock Filters]",\
-  "Details/Sharpen [Texture]",\
-  "Details/Sharpen [Tones]",\
-  "Details/Sharpen [Unsharp Mask]",\
-  "Details/Sharpen [Whiten]",\
-  "Details/Simple Local Contrast",\
-  "Details/Spotify",\
-  "Details/Texture",\
-  "Details/Texture Enhance",\
-  "Details/Tone Enhance",\
-  "Details/Tone Mapping",\
-  "Details/Tone Mapping [Fast]",\
-  "Details/YAG Effect",\
-  "Frames/Droste",\
-  "Frames/Frame [Blur]",\
-  "Frames/Frame [Cube]",\
-  "Frames/Frame [Fuzzy]",\
-  "Frames/Frame [Mirror]",\
-  "Frames/Frame [Painting]",\
-  "Frames/Frame [Pattern]",\
-  "Frames/Frame [Regular]",\
-  "Frames/Frame [Relief]",\
-  "Frames/Frame [Round]",\
-  "Frames/Frame [Smooth]",\
-  "Frames/Old Photograph",\
-  "Frames/Polaroid",\
-  "Frames/Tunnel",\
-  "Frames/Vignette",\
-  "Frequencies/Bandpass",\
-  "Frequencies/Fourier Analysis",\
-  "Frequencies/Fourier Transform",\
-  "Frequencies/Fourier Watermark",\
-  "Lights & Shadows/Burn",\
-  "Lights & Shadows/Dodge and Burn",\
-  "Lights & Shadows/Drop Shadow",\
-  "Lights & Shadows/Drop Shadow 3D",\
-  "Lights & Shadows/Equalize Light",\
-  "Lights & Shadows/Equalize Shadow",\
-  "Lights & Shadows/Guided Light Rays",\
-  "Lights & Shadows/Illuminate 2D Shape",\
-  "Lights & Shadows/Lens Flare",\
-  "Lights & Shadows/Light Glow",\
-  "Lights & Shadows/Light Leaks",\
-  "Lights & Shadows/Light Patch",\
-  "Lights & Shadows/Light Rays",\
-  "Lights & Shadows/Pop Shadows",\
-  "Lights & Shadows/Relief Light",\
-  "Lights & Shadows/Shadow Patch",\
-  "Map Projection/Albers Equal Area Conic",\
-  "Map Projection/Azimuthal Equidistant",\
-  "Map Projection/Conic Equidistant",\
-  "Map Projection/Cylindrical Equal-Area Projection",\
-  "Map Projection/Eckert IV",\
-  "Map Projection/Eckert VI",\
-  "Map Projection/Lambert Azimuthal Equal-Area",\
-  "Map Projection/Lambert Conformal Conic",\
-  "Map Projection/Mercator Projection",\
-  "Map Projection/Mollweide",\
-  "Map Projection/Orthographic",\
-  "Map Projection/Rotate Equirectangular Map",\
-  "Map Projection/Sinusoidal Map",\
-  "Map Projection/Triangular Projection",\
-  "Patterns/Bayer Filter",\
-  "Patterns/Box Fitting",\
-  "Patterns/Camouflage",\
-  "Patterns/Canvas",\
-  "Patterns/Canvas Texture",\
-  "Patterns/Clouds",\
-  "Patterns/Cracks",\
-  "Patterns/Crystal",\
-  "Patterns/Crystal Background",\
-  "Patterns/Denim Texture",\
-  "Patterns/Fibers",\
-  "Patterns/Freqy Pattern",\
-  "Patterns/Halftone",\
-  "Patterns/Halftone [Generic]",\
-  "Patterns/Hat Monotile",\
-  "Patterns/Hearts",\
-  "Patterns/Hedcut",\
-  "Patterns/Lava",\
-  "Patterns/Liquid Marble",\
-  "Patterns/Marble",\
-  "Patterns/Maze",\
-  "Patterns/Mineral Mosaic",\
-  "Patterns/Mosaic",\
-  "Patterns/Op Art",\
-  "Patterns/Pack Ellipses",\
-  "Patterns/Periodic Dots",\
-  "Patterns/Pills",\
-  "Patterns/Plaid",\
-  "Patterns/Polka Dots",\
-  "Patterns/Penrose Tiling",\
-  "Patterns/Random Pattern",\
-  "Patterns/Random Rectangles",\
-  "Patterns/Rays",\
-  "Patterns/Reaction-Diffusion",\
-  "Patterns/Resynthesize Texture [FFT]",\
-  "Patterns/Resynthesize Texture [Patch-Based]",\
-  "Patterns/Rorschach",\
-  "Patterns/Satin",\
-  "Patterns/Seamless Deco",\
-  "Patterns/Seamless Turbulence",\
-  "Patterns/Shock Waves",\
-  "Patterns/Soft Random Shades",\
-  "Patterns/Sponge",\
-  "Patterns/Stained Glass",\
-  "Patterns/Stars",\
-  "Patterns/Stencil",\
-  "Patterns/Strip",\
-  "Patterns/Stripes",\
-  "Patterns/Triangular Pattern",\
-  "Patterns/Truchet",\
-  "Patterns/Turbulent Halftone",\
-  "Patterns/Voronoi",\
-  "Patterns/Weave",\
-  "Patterns/Whirl Drawing",\
-  "Patterns/Whirls",\
-  "Rendering/2.5D Extrusion",\
-  "Rendering/3D Blocks",\
-  "Rendering/3D Colored Object",\
-  "Rendering/3D Elevation",\
-  "Rendering/3D Extrusion",\
-  "Rendering/3D Image Object",\
-  "Rendering/3D Lathing",\
-  "Rendering/3D Random Objects",\
-  "Rendering/Algorithm A",\
-  "Rendering/Ball",\
-  "Rendering/Chladni Figures",\
-  "Rendering/Circle Art",\
-  "Rendering/Construction Material Texture",\
-  "Rendering/Cosmic Nebula",\
-  "Rendering/Disco",\
-  "Rendering/Equation Plot [Parametric]",\
-  "Rendering/Equation Plot [Y=f(X)]",\
-  "Rendering/Gradient [Corners]",\
-  "Rendering/Gradient [Custom Shape]",\
-  "Rendering/Gradient [from Curve]",\
-  "Rendering/Gradient [Linear]",\
-  "Rendering/Gradient [Radial]",\
-  "Rendering/Gradient [Random]",\
-  "Rendering/Hair Locks",\
-  "Rendering/Hypotrochoid",\
-  "Rendering/Kitaoka Spin Illusion",\
-  "Rendering/Lightning",\
-  "Rendering/Lissajous",\
-  "Rendering/Mandelbrot - Julia Sets",\
-  "Rendering/Nebulous",\
-  "Rendering/Neon Lightning",\
-  "Rendering/Newton Fractal",\
-  "Rendering/Paint Background",\
-  "Rendering/Perspective Water Waves",\
-  "Rendering/Water Caustics",\
-  "Rendering/Plasma",\
-  "Rendering/Popcorn Fractal",\
-  "Rendering/Pseudorandom Noise",\
-  "Rendering/Quick Copyright",\
-  "Rendering/Rainbow",\
-  "Rendering/Random Signature",\
-  "Rendering/Rectangular Tiling",\
-  "Rendering/Shade Bobs",\
-  "Rendering/Sine Curve",\
-  "Rendering/Snowflake 2",\
-  "Rendering/Spiral",\
-  "Rendering/Spiral RGB",\
-  "Rendering/Spline Spirograph",\
-  "Rendering/Superformula",\
-  "Rendering/Symmetric 2D Shape",\
-  "Rendering/Thorn Fractal - Secant Sea",\
-  "Rendering/Tree",\
-  "Rendering/Turbulence",\
-  "Rendering/Twisted Rays",\
-  "Rendering/Underwoods",\
-  "Rendering/Wiremap",\
-  "Repair/Anti Alias",\
-  "Repair/Banding Denoise",\
-  "Repair/Bayer Reconstruction",\
-  "Repair/Clean Text",\
-  "Repair/Compression Blur",\
-  "Repair/Deinterlace",\
-  "Repair/Deinterlace2x",\
-  "Repair/Denoise",\
-  "Repair/Denoise Smooth",\
-  "Repair/Denoise Smooth Alt",\
-  "Repair/Descreen",\
-  "Repair/Despeckle",\
-  "Repair/Iain Noise Reduction 2019",\
-  "Repair/Iain's Fast Denoise",\
-  "Repair/Inpaint [Holes]",\
-  "Repair/Inpaint [Morphological]",\
-  "Repair/Inpaint [Multi-Scale]",\
-  "Repair/Inpaint [Patch-Based]",\
-  "Repair/Inpaint [Transport-Diffusion]",\
-  "Repair/JPEG Smooth",\
-  "Repair/Local Similarity Mask",\
-  "Repair/Moire Removal",\
-  "Repair/Pixel Denoise",\
-  "Repair/Recursive Median",\
-  "Repair/Red-Eye Attenuation",\
-  "Repair/Remove Hot Pixels",\
-  "Repair/Repair Scanned Document",\
-  "Repair/Smooth [Anisotropic]",\
-  "Repair/Smooth [Antialias]",\
-  "Repair/Smooth [Bilateral]",\
-  "Repair/Smooth [Block PCA]",\
-  "Repair/Smooth [Diffusion]",\
-  "Repair/Smooth [Geometric-Median]",\
-  "Repair/Smooth [Guided]",\
-  "Repair/Smooth [IUWT]",\
-  "Repair/Smooth [Mean-Curvature]",\
-  "Repair/Smooth [Median]",\
-  "Repair/Smooth [NL-Means]",\
-  "Repair/Smooth [Patch-Based]",\
-  "Repair/Smooth [Patch-PCA]",\
-  "Repair/Smooth [Perona-Malik]",\
-  "Repair/Smooth [Selective Gaussian]",\
-  "Repair/Smooth [Skin]",\
-  "Repair/Smooth [Thin Brush]",\
-  "Repair/Smooth [Total Variation]",\
-  "Repair/Smooth [Wavelets]",\
-  "Repair/Smooth [Wiener]",\
-  "Repair/Solidify",\
-  "Repair/Unpurple",\
-  "Repair/Unquantize [JPEG Smooth]",\
-  "Repair/Unstrip",\
-  "Repair/Upscale [DCCI2x]",\
-  "Repair/Upscale [CNN2x]",\
-  "Repair/Upscale [Diffusion]",\
-  "Repair/Upscale [Edge]",\
-  "Repair/Upscale [Scale2x]"
-  k[${}]
+  "Artistic/Linify",\
+  "Black & White/Colorize [Photographs]",\
+  "Black & White/Colorize Lineart [Propagation]",\
+  "Black & White/Lineart",\
+  "Colors/Apply External CLUT",\
+  "Colors/Apply From CLUT Set",\
+  "Colors/CLUT from After - Before Layers",\
+  "Colors/Curves",\
+  "Colors/Vibrance [YCH]",\
+  "Deformations/UltraWarp++++",\
+  "Patterns/Hitomezashi",\
+  "Patterns/Pack Sprites",\
+  "Patterns/Turing",\
+  "Rendering/Generate Random Portrait",\
+  "Rendering/3D Mesh",\
+  "Repair/Bayer Reconstruction"
+  rm[${}]
+  foreach { if s=['{n}'];\
+            find(s,'"Sequences/"')>=0" || "\
+            find(s,'"Silhouettes/"')>=0" || "\
+            find(s,'"Stereoscopic 3D/"')>=0" || "\
+            find(s,'"Testing/"')>=0" || "\
+            find(s,'"Various/"')>=0" || "\
+            find(s,'"[Interactive]"')>=0
+        rm fi }
   sort_list +,n
 
 # Generate reference documentation pages for the G'MIC website.
@@ -14092,7 +13481,6 @@ _upload_filters_move :
   move_filter "Testing/Iain Fergusson/Colors/RGB Tone","Colors"
   move_filter "Testing/Iain Fergusson/Colors/Saturation EQ","Colors"
   move_filter "Testing/Iain Fergusson/Colors/Tone Presets","Colors"
-  move_filter "Testing/Iain Fergusson/Details/Texture Enhance","Details"
   move_filter "Testing/Iain Fergusson/Repair/Banding Denoise","Repair"
   move_filter "Testing/Iain Fergusson/Repair/Iain's Fast Denoise","Repair"
   move_filter "Testing/Iain Fergusson/Repair/Iain Noise Reduction 2019","Repair"
@@ -14251,7 +13639,7 @@ upload_filters :
     v + parse_gui. update v -
     um parse_gui_trigger_update
 
-    if inrange(date(4),7,21) url=https://tinyurl.com/3d9w4j3s
+    if 1" || "inrange(date(4),7,21) url=https://tinyurl.com/3d9w4j3s
     else url=https://tinyurl.com/5n99uhse
     fi
     replace_str "<i>David Tschumperlé</i>","<i><a href=\""$url"\">David Tschumperlé</a></i>"
@@ -21779,7 +21167,7 @@ _inpaint_matchpatch :
       const patch_size = $3;
       const p2 = int(patch_size/2);
       const p1 = patch_size - p2 - 1;
-      avg = resize([0],s#0);
+      avg = resize([0],s);
 
       # Pre-compute gaussian kernel for patch blending.
       wpq = resize([0],patch_size^2);
@@ -21799,7 +21187,7 @@ _inpaint_matchpatch :
           U = I(#1,x + p,y + q);
           w = wpq[g++];
           norm+=w;
-          avg+=w*I(#0,U[0,2] - [p,q]);
+          avg+=w*I(U[0,2] - [p,q]);
         );
       );
       avg/norm)"
@@ -25646,7 +25034,8 @@ perspective : check ${"is_image_arg $1"}" && isexpr([${2-9}]) && "\
         W = solve(A,B); W67_1 = [ W[6,2],1 ]; W012 = W[0,3]; W345 = W[3,3];
       );
       X1 = [ x + xm,y + ym,1 ];
-      [ dot(W012,X1), dot(W345,X1) ]/dot(W67_1,X1)"
+      den = dot(W67_1,X1); den = den>=0?max(den,1e-3):min(den,-1e-3);
+      [ dot(W012,X1), dot(W345,X1) ]/den"
     +warp.. .,0,$11,$12
     sh. 0,{s-2} sh.. 100% j[0] ..,$xm,$ym,0,0,$10,.
     k[0]
@@ -26168,7 +25557,7 @@ plasma : check "isnum(${1=1}) && isnum(${2=1}) && isint(${3=8},0)"
     w,h:=w,h {round([w,h],$scale,1)},100%,100% rm..
 
     # Init step.
-    {ceil([w,h]/$scale)},100%,100%,":
+    {ceil([w,h]/$scale)},100%,100%,">
       const scale = $scale; const noise = $1*scale + $2;
       i(#0,x*scale,y*scale) = u(-noise,noise)" rm.
 
@@ -40077,20 +39466,6 @@ equirectangular2nadirzenith :
     warp[0] [1],0,0,1 k...
   }
 
-#@cli fisheye : _center_x,_center_y,0<=_radius<=100,_amplitude>=0
-#@cli : Apply fish-eye deformation on selected images.
-#@cli : Default values: 'x=y=50', 'radius=50' and 'amplitude=1.2'.
-#@cli : $ image.jpg +fisheye ,
-fisheye : skip ${1=50},${2=50},${3=50},${4=1.2}
-  e[^-1] "Apply Fish-eye effect to image$?, centered at ($1%,$2%) with radius $3% and amplitude $4."
-  if !$4 return fi
-  foreach {
-    100%,100%,1,1 =. 1,$1%,$2% distance. 1 c. 0,$3% *. -1 n. 0,1 ^. {1/$4}
-    i.. ({-$1/100},{1-$1/100};{-$1/100},{1-$1/100}^{-$2/100},{-$2/100};{1-$2/100},{1-$2/100}) r.. .,.,1,2,3
-    n. 0,{max(w,h)} *[-2,-1]
-    warp.. .,1,1,1 rm.
-  }
-
 #@cli flower : _amplitude,_frequency,_offset_r[%],_angle,_center_x[%],_center_y[%],\
 # _boundary_conditions={ 0:Dirichlet | 1:Neumann | 2:Periodic | 3:Mirror }
 #@cli : Apply flower deformation on selected images.
@@ -40342,7 +39717,7 @@ warp_patch : check ${is_image_arg\ $1}" && isint($2,1) && isint(${3=$2},1) && "\
   e[^-1] "Warp image$? using patch-blending, with displacement map $1, using $2x$3x$4 patches, std factor $5
           and "${"arg0 $6,dirichlet,neumann,periodic,mirror"}" boundary conditions."
   if $2<=1 pass$1 warp[^-1] .,0 rm. return fi
-  if $7 par=: else par=> fi
+  par=> # The 3D version and fast_approximation=0 run sequentially, the 2D one in tiles.
   repeat $! { pass$1 l[$>,-1] {
     nm={0,n}
     [0],[0],[0],1,1 a[0,-1] c # Add weighting channel
@@ -40377,6 +39752,44 @@ warp_patch : check ${is_image_arg\ $1}" && isint($2,1) && isint(${3=$2},1) && "\
           draw(#2,patch,x - pw1,y - ph1,z - pd1,0,pw,ph,pd,s#0,-1);
         return"
     else # 2D version
+      nx={$7?max(1,min(8,int(w#1/$2))):1} ny={$7?max(1,min(8,int(h#1/$3))):1}
+      if $nx*$ny>1 # Tiles of at least $2x$3 pixels in a 2x2 colouring, one colour at a time.
+        repeat 4 {
+          cx={$>%2} cy={int($>/2)} mx={int(($nx+1-$cx)/2)} my={int(($ny+1-$cy)/2)}
+          if !$mx||!$my continue fi
+          $mx,$my
+          eval. :"
+            begin(
+              const pw = $2;
+              const ph = $3;
+              const stdf = $5;
+              const boundary = $6;
+              const pw1 = int(pw/2);
+              const ph1 = int(ph/2);
+              const W = w#1;
+              const H = h#1;
+              const nx = $nx;
+              const ny = $ny;
+              stdf<5?( # Pre-compute gaussian weights
+                weights = expr(string('gauss(x - int(w/2),',stdf*pw,',0)*
+                                       gauss(y - int(h/2),',stdf*ph,',0)'),pw,ph);
+              );
+            );
+            tx = 2*x + $cx;
+            ty = 2*y + $cy;
+            x0 = int(tx*W/nx);
+            x1 = int((tx + 1)*W/nx);
+            y1 = int((ty + 1)*H/ny);
+            for (yy = int(ty*H/ny), yy<y1, ++yy,
+              for (xx = x0, xx<x1, ++xx,
+                patch = crop(#0,i(#1,xx,yy,0,0) - pw1,i(#1,xx,yy,0,1) - ph1,pw,ph,boundary);
+                stdf<5?
+                  draw(#2,patch,xx - pw1,yy - ph1,0,0,pw,ph,1,s#0,-1,weights):
+                  draw(#2,patch,xx - pw1,yy - ph1,0,0,pw,ph,1,s#0,-1)));
+            0"
+          rm.
+        }
+      else
         eval[1] $par"
         begin(
           const pw = $2;
@@ -40400,6 +39813,7 @@ warp_patch : check ${is_image_arg\ $1}" && isint($2,1) && isint(${3=$2},1) && "\
           draw(#2,patch,x - pw1,y - ph1,0,0,pw,ph,1,s#0,-1,weights):
           draw(#2,patch,x - pw1,y - ph1,0,0,pw,ph,1,s#0,-1);
         return"
+      fi
     fi
     s. c,-{0,s-1} /[-2,-1] k. => $nm
   } }
@@ -49879,7 +49293,7 @@ fx_logo : skip "${1= }"
 #@gui : note = note{"as well as many other friendly and wonderful project contributors you can meet on the \
 # <a href="https://discuss.pixls.us/c/software/gmic/">G'MIC forum</a>!"}
 #@gui : note = note{"\n
-#@gui : The <i>G'MIC-Qt</i> plug-in is based on our open-source libraries <b>libgmic</b> and
+#@gui : This <i>G'MIC</i> interface is based on our open-source libraries <b>libgmic</b> and
 #@gui : <b>CImg</b> (C++ Template Image Processing Library),
 #@gui : available at:"}
 #@gui : note = note(<center><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAAA/CAMAAABnwz74AAAC/VBMVEUCA\
@@ -52887,7 +52301,7 @@ fx_poster_edges :
 #@gui : Colors = ~int(12,2,256)
 #@gui : Minimal Area = ~int(0,0,64)
 #@gui : Outline (%) = ~float(0,0,100)
-#@gui : Normalize Colors = ~bool()
+#@gui : Normalize Colors = ~bool(1)
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2016/10/25</i>.</small>")
 fx_posterize :
@@ -53298,7 +52712,7 @@ _fx_risograph_gui :
   u "{}{}{}{}"\
     "{}_"$vc"{}_"$vc2"{}_"$vc3\
     "{}_"$vc4"{}_"$vc5"{}_"$vc6\
-    "{$esel}"\
+    "{"$esel"}"\
     "{}_"$vg"{}_"$vg"{}_"$vg"{}_"$vg"{}_"$vg"{}_"$vg\
     "{}_"$v1"{}_"$v1"{}_"$v1"{}_"$v1"{}_"$v1"{}_"$v1"{}_"$v1\
     "{}_"$v2"{}_"$v2"{}_"$v2"{}_"$v2"{}_"$v2"{}_"$v2"{}_"$v2\
@@ -54055,40 +53469,142 @@ fx_blackandwhite :
 
 #@gui Charcoal : fx_charcoal, fx_charcoal(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
-# Simulates a charcoal drawing.
+# Render an image as a charcoal drawing on textured paper.
 #@gui : "}, sep = separator()
-#@gui : Granularity = int(65,0,800)
-#@gui : Lowlights Crossover Point = int(70,0,255)
-#@gui : Highlights Crossover Point = int(170,0,255)
-#@gui : Boost Contrast = bool()
-#@gui : Resize Image for Optimum Effect = bool(1)
-#@gui : Add Chalk Highlights = bool()
-#@gui : Minimal Highlights = int(50,0,255)
-#@gui : Maximal Highlights = int(70,0,255)
-#@gui : Background Color = color(255,255,255)
-#@gui : Foreground Color = color(0,0,0)
-#@gui : Invert Background / Foreground = bool()
+#@gui : note = note("<small><span color="#CC3300"><b>Tones:</b></span></small>")
+#@gui : Smoothness = float(1,0,10)
+#@gui : Brightness (%) = float(0,-100,100)
+#@gui : Contrast (%) = float(10,-100,100)
+#@gui : Gamma = float(1,0.2,3)
+#@gui : Local Contrast (%) = float(30,0,100)
 #@gui : sep = separator()
-#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2011/03/17</i>.</small>")
-#@gui : note = note("<small>Inspired from the Charcoal script by <i>micomicon</i>.</small>")
+#@gui : note = note("<small><span color="#CC3300"><b>Strokes:</b></span></small>")
+#@gui : Stroke Length (px) = ~float(24,0,100)
+#@gui : Stroke Width (px) = ~float(1.5,0.5,8)
+#@gui : Stroke Angle (deg.) = ~float(45,-90,90)
+#@gui : Angle Variation (deg.) = ~float(10,0,90)
+#@gui : Crossing Angle (deg.) = ~float(60,0,90)
+#@gui : Follow Contours (%) = ~float(40,0,100)
+#@gui : Grain Amount (%) = ~float(45,0,100)
+#@gui : Smudging (%) = ~float(35,0,100)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Edges:</b></span></small>")
+#@gui : Edge Strength (%) = ~float(50,0,100)
+#@gui : Edge Thickness (px) = ~float(1.5,0.5,8)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Paper and Colors:</b></span></small>")
+#@gui : Paper Texture (%) = ~float(35,0,100)
+#@gui : Paper Grain Size (px) = ~float(2,0.5,10)
+#@gui : Charcoal Color = color(30,28,28)
+#@gui : Paper Color = color(244,241,232)
+#@gui : sep = separator()
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/29</i>.</small>")
 fx_charcoal :
+  smooth_,bright,contrast,gam,local=${1-5}
+  slen,swidth,sangle,vari,cross,follow,grain,smudge=${6-13}
+  edge,ethick=${14-15}
+  paper,psize=${16-17}
+  cr,cg,cb,pr,pg,pb=${18-23}
+  srand 0
   foreach {
-    split_opacity l[0] {
-      compose_channels max
-      w,h={w},{h}
-      if $5 r. 150%,150%,1,1,6 fi
-      if $4 equalize. n. 0,255 fi
-      sharpen {$1*3} cut 0,255
-      if $6 +ir $7,$8 fi # Add highlights layer if required
-      ir[0] $2,$3
-      if !$15 ==[0] 0 fi
-      -|
-      +*[0] $10 +*[0] $11 *[0] $9
-      a[-3--1] c replace_color 0,0,0,0,0,${12-14}
-      r $w,$h,1,100%,2
+    split_opacity
+    l[0] {
+      to_rgb luminance
+      W,H:=w,h
+
+      # Tone adjustment (luminance stays in [0,255]).
+      if $smooth_ guided {2*$smooth_},100 fi # Edge-preserving, much faster than 'bilateral'
+      if $local
+        +b. 2%
+        f.. "i + 2*$local%*(i - i#-1)"
+        rm.
+      fi
+      f "v = cut(i/255,0,1)^(1/$gam);
+         v = (v - 0.5)*(1 + $contrast%) + 0.5 + 0.5*$bright%;
+         255*cut(v,0,1)" # [0] = tones
+
+      # Base orientation of the strokes (doubled angle), following contours and slowly varying.
+      +structuretensors. b. 3
+      $W,$H,1,1,g b. {max(8,$slen)}
+      f. "(i - ia)/max(1e-5,sqrt(iv))"
+      $W,$H,1,2,"T = I(#1);
+                 a = 2*$sangle°;
+                 n = T[0] + T[2];
+                 coh = n>1e-5?sqrt((T[0] - T[2])^2 + 4*T[1]^2)/n:0;
+                 t = atan2(2*T[1],T[0] - T[2]) + pi; # Doubled angle of the contour tangent
+                 k = $follow%*coh;
+                 c = (1 - k)*cos(a) + k*cos(t);
+                 s = (1 - k)*sin(a) + k*sin(t);
+                 b = atan2(s,c) + 2*$vari°*i(#2);
+                 [ cos(b),sin(b) ]"
+      rm[-3,-2] # [1] = orientations
+
+      # Three layers of strokes: broad side of the stick, main strokes, crossed strokes.
+      +_$0_strokes[1] 0,{1.5*$slen},{2*$swidth} # [2]
+      +_$0_strokes[1] 0,$slen,$swidth # [3]
+      +_$0_strokes[1] $cross,{0.7*$slen},{0.7*$swidth} # [4]
+
+      # Edges from a difference of Gaussians.
+      +b[0] $ethick
+      +b[0] {1.6*$ethick}
+      -. ..
+      f. "cut((i - 4)*$edge%/12,0,1)"
+      rm.. # [5] = edge map
+
+      # Paper relief, lit from the top-left corner.
+      $W,$H,1,1,g
+      b. {0.5*$psize}
+      f. "i - j(1,1,0,0,0,1)"
+      f. "(i - ia)/max(1e-5,sqrt(iv))" # [6] = paper relief
+
+      # Deposit of charcoal: the darkness is shared between the layers, which are then superimposed.
+      f[0] "d = cut(1 - i/255,0,1);
+            t1 = min(d,0.4);
+            r = 1 - (1 - d)/(1 - t1);
+            t2 = min(r,0.5);
+            t3 = (r - t2)/max(1e-5,1 - t2);
+            g = 2*$grain%;
+            a1 = cut(t1 + 0.35*g*i#2*sqrt(t1*(1 - t1)),0,1)*cut(1 + 0.4*$paper%*i#6,0,2);
+            a2 = cut(t2 + 0.7*g*i#3*sqrt(t2*(1 - t2)),0,1);
+            a3 = cut(t3 + g*i#4*sqrt(t3*(1 - t3)),0,1);
+            c = 1 - (1 - cut(a1,0,1))*(1 - a2)*(1 - a3);
+            e = cut(i#5*(1 + 0.5*i#3),0,1);
+            1 - (1 - c)*(1 - e)" # [0] = charcoal deposit
+
+      # Smudging, then paper tooth catching the charcoal.
+      if $smudge
+        +b[0] 4
+        f[0] "lerp(i,i#-1,0.8*$smudge%)"
+        rm.
+      fi
+      f[0] "cut(i*(1 + 0.8*$paper%*i#6*(1 - 0.5*i)),0,1)"
+      k[0,-1]
+      $W,$H,1,3,"c = i#0;
+                 s = 1 + 0.04*$paper%*i#1*(1 - c);
+                 col = lerp([ $pr,$pg,$pb ],[ $cr,$cg,$cb ],c);
+                 cut(s*col,0,255)"
+      k.
     }
     a c
   }
+
+# Noise smeared along the strokes. Input: doubled angles. Arguments: angle_offset,length,width.
+_fx_charcoal_strokes :
+  W,H:=w,h
+  # Broad strokes have no fine detail: compute them at a lower resolution.
+  k:=cut(1.5/$3,0.25,1)
+  sW,sH:=max(1,round($k*$W)),max(1,round($k*$H))
+  if $k<1 +r. $sW,$sH,1,2,3 fi
+  $sW,$sH,1,3,"th = 0.5*atan2(i(#-1,x,y,0,1),i(#-1,x,y)) + $1°;
+               u = cos(th);
+               v = sin(th);
+               [ u*u,u*v,v*v ]"
+  $sW,$sH,1,1,g
+  b. {0.4*max(0,$k*$3-0.5)}
+  if $2 smooth. [-2],{($k*$2)^2/8},0.8,90,2,0,1 fi
+  if $k<1 r. $W,$H,1,1,3 fi
+  f. "(i - ia)/max(1e-5,sqrt(iv))"
+  k.
 
 #@gui Colorize [Interactive] : fx_colorize_interactive, fx_colorize_interactive_preview
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -56668,7 +56184,7 @@ _fx_cluts_youssefhossam :
 #@gui : Blob 1 Color = color(255,0,0)
 #@gui : Previous = value(-1,-1,-1,-1)
 #@gui : sep = separator()
-#@gui : Blob2 = point(75,25,1,0,0,0,0,5)
+#@gui : Blob 2 = point(75,25,1,0,0,0,0,5)
 #@gui : Radius = point(50,50,0,0,0,0,0,5)_0
 #@gui : Blob 2 Color = color(0,255,0)
 #@gui : Previous = value(-1,-1,-1,-1)
@@ -59704,15 +59220,109 @@ fx_euclidean2polar :
   if !$4 to_a fi
   if $5 polar2euclidean $1%,$2%,$3,$4 else euclidean2polar $1%,$2%,$3,$4 fi
 
-#@gui Fish-Eye : fisheye, fisheye(1)
+#@gui Fish-Eye : fx_fisheye, fx_fisheye(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
-# Applies a fish-eye lens effect.
+# Simulate (or remove) the distortion of a real fish-eye lens.
 #@gui : "}, sep = separator()
-#@gui : Center (%) = ~point(50,50,0,255)
-#@gui : Radius = ~float(70,0,100)
-#@gui : Amplitude = ~float(1,0,2)
+#@gui : note = note("<small><span color="#CC3300"><b>Lens:</b></span></small>")
+#@gui : Mode = choice("Apply Fish-Eye","Remove Fish-Eye")
+#@gui : Projection = choice("Equidistant","Equisolid Angle","Stereographic","Orthographic")
+#@gui : Field of View (deg.) = ~float(130,1,175)
 #@gui : sep = separator()
-#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
+#@gui : note = note("<small><span color="#CC3300"><b>Framing:</b></span></small>")
+#@gui : Framing = choice("Fill Frame","Keep Long Edges","Whole Image","Circular")
+#@gui : Zoom (%) = float(100,20,300)
+#@gui : Elliptical Shape (%) = float(0,0,100)
+#@gui : Center = point(50,50,0,255,128,0,200,10)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Optical Defects:</b></span></small>")
+#@gui : Chromatic Aberration (%) = float(0,-5,5)
+#@gui : Vignetting (%) = float(0,0,100)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Rendering:</b></span></small>")
+#@gui : Outside Area = choice("Background Color","Nearest","Mirror")
+#@gui : Background Color = color(0,0,0,0)
+#@gui : Interpolation = choice{1,"Linear","Cubic"}
+#@gui : Antialiasing = choice{1,"None","2x2","3x3","4x4"}
+#@gui : sep = separator()
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/29</i>.</small>")
+fx_fisheye :
+  mode,proj,fov,framing,zoom,ellip,cx,cy,ca,vign,outside=${1-11}
+  R,G,B,A,interp,aa=${12-17}
+  foreach {
+    if s<3 to_rgb elif s>4 k[0-3] fi
+    if $A<255" && "s==3 to_rgba fi
+    +f ":
+      const inverse = "$mode";
+      const proj = "$proj";
+      const framing = "$framing";
+      const outside = "$outside";
+      const nb = 1 + "$aa";
+      const interp = 1 + "$interp";
+      const ca = "$ca"%;
+      const vign = "$vign"%;
+      const zoom = "$zoom"%;
+
+      # Projection models 'r = fo*g(theta)' and their inverses.
+      g(t) = (proj==0?t:proj==1?2*sin(t/2):proj==2?2*tan(t/2):sin(t));
+      ig(q) = (proj==0?q:proj==1?(q<2?2*asin(q/2):pi):proj==2?2*atan(q/2):(q<1?asin(q):pi));
+
+      # Anisotropic scaling, to get circular (0%) or elliptical (100%) distortion.
+      const kx = (min(w,h)/w)^("$ellip"%);
+      const ky = (min(w,h)/h)^("$ellip"%);
+      const hw = kx*w/2;
+      const hh = ky*h/2;
+      const diag = norm(hw,hh);
+      const rmin = min(hw,hh);
+      const rref = framing==0?diag:framing==1?max(hw,hh):rmin;
+
+      # Focal lengths of the rectilinear image (fs) and of the fish-eye image (fo).
+      const fs = diag/tan("$fov"°/2);
+      const fo = rref/g(atan(rref/fs));
+      const xc = "$cx"%*(w - 1);
+      const yc = "$cy"%*(h - 1);
+
+      chan = c<3?c:1;
+      shift = c==0?ca:c==2?-ca:0;
+      sum = sum_a = sum_v = 0;
+      repeat (nb,sy,
+        repeat (nb,sx,
+          X = (x + (sx + 0.5)/nb - 0.5 - xc)*kx;
+          Y = (y + (sy + 0.5)/nb - 0.5 - yc)*ky;
+          r = norm(X,Y);
+          valid = 1;
+          inverse?(
+            theta = atan(r/(zoom*fs));
+            rs = fo*g(theta);
+          ):(
+            framing==3 && r>rmin?(valid = 0);
+            theta = ig(r/(zoom*fo));
+            theta<89.5°?(rs = fs*tan(theta)):(valid = 0; rs = 0);
+          );
+          k = r>0?rs*(1 + shift)/r:0;
+          U = xc + X*k/kx;
+          V = yc + Y*k/ky;
+          outside==0 && (U<-0.5 || V<-0.5 || U>w - 0.5 || V>h - 0.5)?(valid = 0);
+          valid?(
+            bound = outside==2?3:1;
+            val = i(#0,U,V,0,c,interp,bound);
+            alpha = s==4?i(#0,U,V,0,3,1,bound):255;
+            light = c<3?1 - vign*(1 - cos(min(theta,89.5°))^4):1;
+            val*=light;
+          ):(
+            val = [ "$R","$G","$B","$A" ][c];
+            alpha = "$A";
+          );
+          sum_v+=val;
+          alpha = c<3?cut(alpha,0,255):1;
+          sum+=val*alpha;
+          sum_a+=alpha;
+        );
+      );
+      sum_a>0?sum/sum_a:sum_v/(nb*nb)
+    "
+    k. c 0,255
+  }
 
 #@gui Flower : fx_flower, fx_flower_preview(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -59734,6 +59344,97 @@ fx_flower_preview :
   fx_flower $*
   line $1%,$2%,$3%,$4%,1,0xF0F0F0F0,0
   line $1%,$2%,$3%,$4%,1,0x0F0F0F0F,255
+
+#@gui Fluidify : fx_fluidify, fx_fluidify(0)
+#@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
+# Let the image swirl and sink like a fluid concentration, using an image-driven flow.
+#@gui : "}, sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Simulation:</b></span></small>")
+#@gui : Time = float(1,0,10)
+#@gui : Time Steps = int(20,1,200)
+#@gui : Flow Resolution (px) = int(256,32,1024)
+#@gui : Boundaries = choice("Mirror","Periodic")
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Forces:</b></span></small>")
+#@gui : Vortex Strength = float(0.5,0,5)
+#@gui : Vortex Smoothness (%) = float(2,0.1,20)
+#@gui : Gravity = float(0.5,-5,5)
+#@gui : Gravity Angle (deg.) = float(0,0,360)
+#@gui : Regularity (%) = float(10,0,100)
+#@gui : sep = separator()
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/18</i>.</small>")
+fx_fluidify :
+  tm,nbs,res,bnd,vstr,vsmo,grav,gang,samp=${1-9}
+  foreach { _fx_fluidify $* }
+
+# Kinematic fluid-like flow : at each step, a divergence-free velocity field is derived from the smoothed
+# current concentration (circulation around the blobs + buoyancy dipoles), and the flow map is advected.
+# The concentration is finally obtained by warping the original image with the accumulated flow map.
+# Image list layout : [0] = image, [1] = density, [2] = flow map (Dx,Dy).
+# The result is finally smoothed with a purely anisotropic diffusion (command 'smooth').
+_fx_fluidify :
+  tm,nbs,res,bnd,vstr,vsmo,grav,gang,samp=${1-9}
+  if $tm>0
+    w0,h0,s0:=w,h,s vmin,vmax:=im,iM
+    f:=min(1,$res/max(w,h))
+    fw,fh:=vmax(8,round([w,h]*$f))
+    lf:=max($fw,$fh)
+    dt:=$tm/$nbs
+    sig:=$vsmo*$lf%
+    gx,gy:=sin($gang°),cos($gang°)
+    bcb,bcw:=$bnd==0?1:2,$bnd==0?3:2
+
+    # Density (mean of the color channels, normalized in [0,1]) on the flow grid.
+    nd:=$s0<3?1:3
+    +r[0] $fw,$fh,1,$s0,2
+    channels[1] 0,{$nd-1}
+    f[1] "avg(I)"
+    n[1] 0,1
+
+    # Velocity scales, so that vortex and gravity terms have the requested maximal speeds.
+    +b[1] $sig,$bcb
+    +_fluidify_velocity[2] 1,0,$gx,$gy,$bcb
+    norm[3]
+    sv:=$vstr*$lf/max(1e-8,iM#3)
+    rm[3]
+    +_fluidify_velocity[2] 0,1,$gx,$gy,$bcb
+    norm[3]
+    sg:=$grav*$lf/max(1e-8,iM#3)
+    rm[2,3]
+    $fw,$fh,1,2,0
+
+    repeat $nbs {
+      +*[2] -1
+      +warp[1] [3],1,1,$bcw
+      rm[3]
+      b[3] $sig,$bcb
+      _fluidify_velocity[3] $sv,$sg,$gx,$gy,$bcb
+      *[3] $dt
+      warp[2] [3],1,2,$bcw
+      -[2,3]
+    }
+
+    # Final warp of the full-resolution image with the accumulated flow map.
+    r[2] $w0,$h0,1,2,5 s[2] c *[2] {$w0/$fw} *[3] {$h0/$fh} a[2,3] c *[2] -1
+    warp[0] [2],1,2,$bcw
+    c[0] $vmin,$vmax
+    amp:=$samp*max($w0,$h0)%
+    if $amp>0 smooth[0] $amp,0,1,1,3,0.8,30,2 fi
+    k[0]
+  fi
+
+# Replace the smoothed density [0] by a 2-channel divergence-free velocity field.
+# $1 = vortex scale, $2 = gravity scale, ($3,$4) = gravity direction, $5 = boundary conditions.
+_fluidify_velocity :
+  {w},{h},1,2,"
+    a1 = $1; a2 = $2; g1 = $3; g2 = $4;
+    P(X,Y) = i(#0,X,Y,0,0,0,$5);
+    Gx(X,Y) = (P(X + 1,Y) - P(X - 1,Y))/2;
+    Gy(X,Y) = (P(X,Y + 1) - P(X,Y - 1))/2;
+    Ph(X,Y) = g2*Gx(X,Y) - g1*Gy(X,Y);
+    c==0?a1*Gy(x,y) + a2*(Ph(x,y + 1) - Ph(x,y - 1))/2:
+    -a1*Gx(x,y) - a2*(Ph(x + 1,y) - Ph(x - 1,y))/2"
+  rm[0]
 
 #@gui Glass Door : fx_glass_door,fx_glass_door(0)
 #@gui : Description = note{"<span color=\"#EE5500\"><b>Description:</b></span> \
@@ -61502,7 +61203,7 @@ fx_blur_linear :
 #@gui : Mode = choice{"Average","Max (Slower)"}
 #@gui : Strength = float(1,0,5)
 #@gui : sep = separator()
-#@gui : Control Points = choice("2","3","4","5")
+#@gui : Control Points = choice(0,"2","3","4","5")
 #@gui : Previous Control Points = value(-1)
 #@gui : Point0 = point(50,50,0,255,255,255,0,12)_0
 #@gui : Point1 = point(50,50,0,255,255,255,0,11)_0
@@ -68753,52 +68454,134 @@ fx_extrude3d_preview :
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
 # Maps the image onto a 3D object.
 #@gui : "}, sep = separator()
-#@gui : Type = choice{1,"Plane","Cube","Pyramid","Sphere","Torus","Gyroid","Weird","Cup","Rubik"}
+#@gui : note = note("<small><span color="#CC3300"><b>3D Object:</b></span></small>")
+#@gui : Type = ~choice{1,"Plane","Cube","Pyramid","Sphere","Torus","Gyroid","Weird","Cup","Rubik"}
+#@gui : Width (px) = int(1024,1,4096)
+#@gui : Height (px) = int(1024,1,4096)
 #@gui : sep = separator()
-#@gui : Width = _int(1024,1,4096)
-#@gui : Height = _int(1024,1,4096)
-#@gui : Size = float(0.5,0,3)
-#@gui : X-Angle = float(57,0,360)
-#@gui : Y-Angle = float(41,0,360)
-#@gui : Z-Angle = float(21,0,360)
-#@gui : FOV = float(45,1,90)
-#@gui : X-Light = float(0,-100,100)
-#@gui : Y-Light = float(0,-100,100)
-#@gui : Z-Light = float(-100,-100,0)
-#@gui : Specular Lightness = float(0.5,0,1)
-#@gui : Specular Shininess = float(0.7,0,3)
-#@gui : Rendering = choice(4,"Dots","Wireframe","Flat","Flat-Shaded","Gouraud","Phong")
+#@gui : note = note("<small><span color="#CC3300"><b>3D Pose & Controls:</b></span></small>")
+#@gui : Orientation = point(64,61,0,255,0,128,164,1%)_0
+#@gui : Roll = point(50,30,0,128,255,0,164,1%)_0
+#@gui : Size = point(67.68,67.68,0,255,200,128,164,0.75%)_0
+#@gui : Center = point(50,50,0,255,255,255,-100,2%)_0
+#@gui : Old Center X = value(-1)
+#@gui : Old Center Y = value(-1)
+#@gui : Old Width = value(-1)
+#@gui : Old Height = value(-1)
+#@gui : FOV (deg.) = ~float(45,1,90)
+#@gui : Reset 3D Position = button()
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Lighting & Rendering:</b></span></small>")
+#@gui : X-Light (%) = ~float(0,-100,100)
+#@gui : Y-Light (%) = ~float(0,-100,100)
+#@gui : Z-Light (%) = ~float(-100,-100,0)
+#@gui : Specular Lightness = ~float(0.5,0,1)
+#@gui : Specular Shininess = ~float(0.7,0,3)
+#@gui : Rendering = ~choice{4,"Dots","Wireframe","Flat","Flat-Shaded","Gouraud","Phong"}
 #@gui : Antialiasing = bool(1)
 #@gui : sep = separator()
-#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
-_fx_imageobject3d :
-  to_rgb foreach { _fx_imageobject3d$1$2 }
-  db3d 0
-
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/28</i>.</small>")
 fx_imageobject3d :
-  _fx_imageobject3d "_",$1 fx_render3d ${2--1}
+  type,width,height,\
+  ox,oy,rx,ry,sx,sy,cx,cy,ocx,ocy,ow,oh,\
+  fov,reset_pos,lx,ly,lz,spec_l,spec_s,mode,antialias=${1-24}
+
+  r_ball,r_roll=30,20 # Radii (in % of min dimension) of orientation ball and roll dial
+  kx,ky:="[ $width,$height ]/min($width,$height)"
+  if $reset_pos # Same 3D pose and size as the default values, whatever the aspect ratio
+    cx,cy,ocx,ocy,ow,oh:=50,50,-1,-1,-1,-1
+    ox,oy:="[ 50 + 14/$kx,50 + 11/$ky ]"
+    rx,ry:="50,50 - $r_roll/$ky"
+    sx,sy:="[ 50 + 17.68/$kx,50 + 17.68/$ky ]"
+  fi
+
+  # Size of the canvas (in preview: same aspect ratio as the output).
+  if 0$_is_preview
+    W,H:="f = min($_preview_area_width/$width,$_preview_area_height/$height);
+          vmax(1,round([ $width,$height ]*f))"
+  else W,H=$width,$height
+  fi
+
+  # Get 2D vectors relative to the former center and former canvas size.
+  if $ocx!=-1" && "($cx!=$ocx" || "$cy!=$ocy) ncx,ncy=$ocx,$ocy else ncx,ncy=$cx,$cy fi
+  if $ow!=-1" && "($width!=$ow" || "$height!=$oh) nw,nh=$ow,$oh else nw,nh=$width,$height fi
+  okx,oky:="[ $nw,$nh ]/min($nw,$nh)"
+  ux,uy:="($ox - $ncx)*$okx,($oy - $ncy)*$oky"
+  rx0,ry0:="($rx - $ncx)*$okx,($ry - $ncy)*$oky"
+  d_roll:=norm($rx0,$ry0)
+  vrx,vry:="$d_roll<1e-6?[ 0,-$r_roll ]:$r_roll*[ $rx0,$ry0 ]/$d_roll"
+  dsx0,dsy0:="($sx - $ncx)*$okx,($sy - $ncy)*$oky"
+  size:=2%*norm($dsx0,$dsy0)
+  dsx,dsy:="$dsx0/$kx,$dsy0/$ky"
+
+  # Compute 3D orientation matrix from the orientation and roll handles.
+  m00,m01,m02,m10,m11,m12,m20,m21,m22:="
+    d = norm($ux,$uy);
+    r_tilt = d<1e-6?eye(3):rot($uy/d,-$ux/d,0,(90*d/$r_ball)°);
+    mul(r_tilt,rot(0,0,1,atan2($vrx,-$vry)),3)"
+
+  # Update handle positions, relative to the current center and current canvas size.
+  ox,oy:="$cx + $ux/$kx,$cy + $uy/$ky"
+  rx,ry:="$cx + $vrx/$kx,$cy + $vry/$ky"
+  sx,sy:="$cx + $dsx,$cy + $dsy"
+
+  # Build the 3D objects (only for the first layer in preview).
+  if 0$_is_preview k[0] suffix="_preview_" else suffix="_" fi
+  to_rgb foreach { _fx_imageobject3d$suffix$type }
+  db3d {$type==0||$type==5||$type==7}
+
+  # Render them.
+  aa:=$antialias?2:1
+  rw,rh:=$aa*$W,$aa*$H
+  f3d:=0.5*min($rw,$rh)/tan(($fov/2)°)
+  m3d $mode f3d $f3d l3d {$lx*$f3d},{$ly*$f3d},{$lz*$f3d} sl3d $spec_l ss3d $spec_s
+  foreach {
+    n3d c3d *3d {$size*min($rw,$rh)}
+    pose3d $m00,$m01,$m02,0,$m10,$m11,$m12,0,$m20,$m21,$m22,0
+    $rw,$rh,1,3,-1
+    j3d. [-2],$cx%,$cy%,0,1,$mode rm..
+    to_rgba replace_color 0,0,-1,-1,-1,255,0,0,0,0
+    if $antialias
+      r $W,$H,1,100%,2 s c,-3 +[1] 1e-5 /[0] [1] -[1] 1e-5 *[0] 255 c 0,255 a c
+    fi
+  }
+
+  # Show user guides in preview.
+  if 0$_is_preview
+    radius:=$size*min($W,$H)/2
+    circle[0] $cx%,$cy%,$radius,0.6,0x33333333,255,200,128,255
+    line[0] $cx%,$cy%,$ox%,$oy%,1,255,0,128,255
+    line[0] $cx%,$cy%,$rx%,$ry%,1,128,255,0,255
+    line[0] $cx%,$cy%,$sx%,$sy%,1,0xF0F0F0F0,255,200,128,255
+  fi
+
+  # Return updated filter parameters.
+  u "{"$type"}{"$width"}{"$height"}"\
+    "{"$ox,$oy"}{"$rx,$ry"}{"$sx,$sy"}{"$cx,$cy"}{"$cx"}{"$cy"}{"$width"}{"$height"}"\
+    "{"$fov"}{0}{"$lx"}{"$ly"}{"$lz"}{"$spec_l"}{"$spec_s"}{"$mode"}{"$antialias"}"
 
 fx_imageobject3d_preview :
-  w,h={w},{h} _fx_imageobject3d "_preview_",$1 fx_render3d $w,$h,${4--1}
+  _is_preview=1
+  fx_imageobject3d $"*"
 
 _fx_imageobject3d_0 : imageplane3d
 _fx_imageobject3d_1 : imagecube3d
 _fx_imageobject3d_2 : imagepyramid3d
 _fx_imageobject3d_3 : imagesphere3d 128,64
-_fx_imageobject3d_4 : torus3d 100,30,100,50 t3d. .. rm..
-_fx_imageobject3d_5 : gyroid3d 24 t3d. .. rm..
-_fx_imageobject3d_6 : weird3d 32 t3d. .. rm..
-_fx_imageobject3d_7 : cup3d 128 t3d. .. rm..
+_fx_imageobject3d_4 : torus3d 100,30,100,50 t3d. [-2] rm..
+_fx_imageobject3d_5 : gyroid3d 24 t3d. [-2] rm..
+_fx_imageobject3d_6 : weird3d 32 t3d. [-2] rm..
+_fx_imageobject3d_7 : cup3d 128 t3d. [-2] rm..
 _fx_imageobject3d_8 : imagerubik3d 5,5
 _fx_imageobject3d_preview_0 : imageplane3d
 _fx_imageobject3d_preview_1 : imagecube3d
 _fx_imageobject3d_preview_2 : imagepyramid3d
 _fx_imageobject3d_preview_3 : imagesphere3d 64,32
-_fx_imageobject3d_preview_4 : torus3d 100,30,100,50 t3d. .. rm..
-_fx_imageobject3d_preview_5 : gyroid3d 8 c3d. n3d. t3d. .. rm..
-_fx_imageobject3d_preview_6 : weird3d 12 t3d. .. rm..
-_fx_imageobject3d_preview_7 : cup3d 64 t3d. .. rm..
-_fx_imageobject3d_preview_8 : imagerubik3d 3,3,5,5
+_fx_imageobject3d_preview_4 : torus3d 100,30,100,50 t3d. [-2] rm..
+_fx_imageobject3d_preview_5 : gyroid3d 8 t3d. [-2] rm..
+_fx_imageobject3d_preview_6 : weird3d 12 t3d. [-2] rm..
+_fx_imageobject3d_preview_7 : cup3d 64 t3d. [-2] rm..
+_fx_imageobject3d_preview_8 : imagerubik3d 5,5
 
 #@gui 3D Lathing : fx_lathing3d, fx_lathing3d_preview(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
@@ -70801,7 +70584,7 @@ fx_plasma :
 #@gui : Position = ~choice(4,"Up-Left","Up-Right","Center","Bottom-Left","Bottom-Right","Corners","Everywhere")
 #@gui : X-Offset (%) = float(1,0,50)
 #@gui : Y-Offset (%) = float(1,0,50)
-#@gui : Orientation (deg.) = ~float(-180,0,180)
+#@gui : Orientation (deg.) = ~float(0,-180,180)
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2024/02/21</i>.</small>")
 fx_quick_copyright :
