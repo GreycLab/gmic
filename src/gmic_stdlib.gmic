@@ -53481,7 +53481,7 @@ fx_blackandwhite :
   if $22 n 0,255 fi
   if $21 to_pseudogray $21,1 fi
 
-#@gui Charcoal : fx_charcoal, fx_charcoal(0)
+#@gui Charcoal [new] : fx_charcoal, fx_charcoal(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
 # Render an image as a charcoal drawing on textured paper.
 #@gui : "}, sep = separator()
@@ -53493,11 +53493,13 @@ fx_blackandwhite :
 #@gui : Local Contrast (%) = float(30,0,100)
 #@gui : sep = separator()
 #@gui : note = note("<small><span color="#CC3300"><b>Strokes:</b></span></small>")
-#@gui : Stroke Length (px) = float(16,0,100)
+#@gui : Stroke Length (px) = float(24,0,100)
+#@gui : Stroke Width (px) = float(1.5,0.5,8)
 #@gui : Stroke Angle (deg.) = float(45,-90,90)
-#@gui : Follow Contours (%) = float(30,0,100)
+#@gui : Angle Variation (deg.) = float(10,0,90)
+#@gui : Crossing Angle (deg.) = float(60,0,90)
+#@gui : Follow Contours (%) = float(40,0,100)
 #@gui : Grain Amount (%) = float(45,0,100)
-#@gui : Grain Size (px) = float(1.5,0.5,5)
 #@gui : Smudging (%) = float(35,0,100)
 #@gui : sep = separator()
 #@gui : note = note("<small><span color="#CC3300"><b>Edges:</b></span></small>")
@@ -53511,12 +53513,12 @@ fx_blackandwhite :
 #@gui : Paper Color = color(244,241,232)
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/29</i>.</small>")
-fx_charcoal_new :
+fx_charcoal :
   smooth_,bright,contrast,gam,local=${1-5}
-  slen,sangle,follow,grain,gsize,smudge=${6-11}
-  edge,ethick=${12-13}
-  paper,psize=${14-15}
-  cr,cg,cb,pr,pg,pb=${16-21}
+  slen,swidth,sangle,vari,cross,follow,grain,smudge=${6-13}
+  edge,ethick=${14-15}
+  paper,psize=${16-17}
+  cr,cg,cb,pr,pg,pb=${18-23}
   srand 0
   foreach {
     split_opacity
@@ -53535,43 +53537,52 @@ fx_charcoal_new :
          v = (v - 0.5)*(1 + $contrast%) + 0.5 + 0.5*$bright%;
          255*cut(v,0,1)" # [0] = tones
 
-      # Stroke orientation field, blending a fixed angle and the contour tangents.
+      # Base orientation of the strokes (doubled angle), following contours and slowly varying.
       +structuretensors. b. 3
-      f. "a = 2*$sangle°;
-          n = i0 + i2;
-          coh = n>1e-5?sqrt((i0 - i2)^2 + 4*i1^2)/n:0;
-          t = atan2(2*i1,i0 - i2) + pi; # Doubled angle of the tangent
-          k = $follow%*coh;
-          th = 0.5*atan2((1 - k)*sin(a) + k*sin(t),(1 - k)*cos(a) + k*cos(t));
-          u = cos(th);
-          v = sin(th);
-          [ u*u,u*v,v*v ]" # [1] = diffusion tensors
+      $W,$H,1,1,g b. {max(8,$slen)}
+      f. "(i - ia)/max(1e-5,sqrt(iv))"
+      $W,$H,1,2,"T = I(#1);
+                 a = 2*$sangle°;
+                 n = T[0] + T[2];
+                 coh = n>1e-5?sqrt((T[0] - T[2])^2 + 4*T[1]^2)/n:0;
+                 t = atan2(2*T[1],T[0] - T[2]) + pi; # Doubled angle of the contour tangent
+                 k = $follow%*coh;
+                 c = (1 - k)*cos(a) + k*cos(t);
+                 s = (1 - k)*sin(a) + k*sin(t);
+                 b = atan2(s,c) + 2*$vari°*i(#2);
+                 [ cos(b),sin(b) ]"
+      rm[-3,-2] # [1] = orientations
 
-      # Grain smeared along the strokes.
-      $W,$H,1,1,"g"
-      b. {0.5*($gsize-0.5)}
-      if $slen smooth. [1],{$slen^2/8},0.8,30,2,0,1 fi
-      f. "(i - ia)/max(1e-5,sqrt(iv))" # [2] = stroke noise, zero mean and unit variance
+      # Three layers of strokes: broad side of the stick, main strokes, crossed strokes.
+      +_$0_strokes[1] 0,{1.5*$slen},{2*$swidth} # [2]
+      +_$0_strokes[1] 0,$slen,$swidth # [3]
+      +_$0_strokes[1] $cross,{0.7*$slen},{0.7*$swidth} # [4]
 
       # Edges from a difference of Gaussians.
       +b[0] $ethick
       +b[0] {1.6*$ethick}
       -. ..
       f. "cut((i - 4)*$edge%/12,0,1)"
-      rm.. # [3] = edge map
+      rm.. # [5] = edge map
 
       # Paper relief, lit from the top-left corner.
-      $W,$H,1,1,"g"
+      $W,$H,1,1,g
       b. {0.5*$psize}
       f. "i - j(1,1,0,0,0,1)"
-      f. "(i - ia)/max(1e-5,sqrt(iv))" # [4] = paper relief
+      f. "(i - ia)/max(1e-5,sqrt(iv))" # [6] = paper relief
 
-      # Deposit of charcoal on paper, then colorization.
-      f[0] "d = 1 - i/255;
-            z = i#2;
-            c = d + 0.9*$grain%*z*sqrt(max(0,d*(1 - d))+0.01);
-            c = cut((c - 0.5)*(1 + 0.3*$grain%) + 0.5,0,1);
-            e = cut(i#3*(1 + 0.5*z),0,1);
+      # Deposit of charcoal: the darkness is shared between the layers, which are then superimposed.
+      f[0] "d = cut(1 - i/255,0,1);
+            t1 = min(d,0.4);
+            r = 1 - (1 - d)/(1 - t1);
+            t2 = min(r,0.5);
+            t3 = (r - t2)/max(1e-5,1 - t2);
+            g = 2*$grain%;
+            a1 = cut(t1 + 0.35*g*i#2*sqrt(t1*(1 - t1)),0,1)*cut(1 + 0.4*$paper%*i#6,0,2);
+            a2 = cut(t2 + 0.7*g*i#3*sqrt(t2*(1 - t2)),0,1);
+            a3 = cut(t3 + g*i#4*sqrt(t3*(1 - t3)),0,1);
+            c = 1 - (1 - cut(a1,0,1))*(1 - a2)*(1 - a3);
+            e = cut(i#5*(1 + 0.5*i#3),0,1);
             1 - (1 - c)*(1 - e)" # [0] = charcoal deposit
 
       # Smudging, then paper tooth catching the charcoal.
@@ -53580,7 +53591,7 @@ fx_charcoal_new :
         f[0] "lerp(i,i#-1,0.8*$smudge%)"
         rm.
       fi
-      f[0] "cut(i*(1 + 0.8*$paper%*i#4*(1 - 0.5*i)),0,1)"
+      f[0] "cut(i*(1 + 0.8*$paper%*i#6*(1 - 0.5*i)),0,1)"
       k[0,-1]
       $W,$H,1,3,"c = i#0;
                  s = 1 + 0.04*$paper%*i#1*(1 - c);
@@ -53590,6 +53601,19 @@ fx_charcoal_new :
     }
     a c
   }
+
+# Noise smeared along the strokes. Input: doubled angles. Arguments: angle_offset,length,width.
+_fx_charcoal_strokes :
+  W,H:=w,h
+  $W,$H,1,3,"th = 0.5*atan2(i(#0,x,y,0,1),i(#0,x,y)) + $1°;
+             u = cos(th);
+             v = sin(th);
+             [ u*u,u*v,v*v ]"
+  $W,$H,1,1,g
+  b. {0.4*max(0,$3-0.5)}
+  if $2 smooth. [-2],{$2^2/8},0.8,30,2,0,1 fi
+  f. "(i - ia)/max(1e-5,sqrt(iv))"
+  k.
 
 #@gui Colorize [Interactive] : fx_colorize_interactive, fx_colorize_interactive_preview
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
