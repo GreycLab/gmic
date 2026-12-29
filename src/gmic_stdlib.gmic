@@ -53483,37 +53483,110 @@ fx_blackandwhite :
 
 #@gui Charcoal : fx_charcoal, fx_charcoal(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
-# Simulates a charcoal drawing.
+# Render an image as a charcoal drawing on textured paper.
 #@gui : "}, sep = separator()
-#@gui : Granularity = int(65,0,800)
-#@gui : Lowlights Crossover Point = int(70,0,255)
-#@gui : Highlights Crossover Point = int(170,0,255)
-#@gui : Boost Contrast = bool()
-#@gui : Resize Image for Optimum Effect = bool(1)
-#@gui : Add Chalk Highlights = bool()
-#@gui : Minimal Highlights = int(50,0,255)
-#@gui : Maximal Highlights = int(70,0,255)
-#@gui : Background Color = color(255,255,255)
-#@gui : Foreground Color = color(0,0,0)
-#@gui : Invert Background / Foreground = bool()
+#@gui : note = note("<small><span color="#CC3300"><b>Tones:</b></span></small>")
+#@gui : Smoothness = float(1,0,10)
+#@gui : Brightness (%) = float(0,-100,100)
+#@gui : Contrast (%) = float(10,-100,100)
+#@gui : Gamma = float(1,0.2,3)
+#@gui : Local Contrast (%) = float(30,0,100)
 #@gui : sep = separator()
-#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2011/03/17</i>.</small>")
-#@gui : note = note("<small>Inspired from the Charcoal script by <i>micomicon</i>.</small>")
-fx_charcoal :
+#@gui : note = note("<small><span color="#CC3300"><b>Strokes:</b></span></small>")
+#@gui : Stroke Length (px) = float(16,0,100)
+#@gui : Stroke Angle (deg.) = float(45,-90,90)
+#@gui : Follow Contours (%) = float(30,0,100)
+#@gui : Grain Amount (%) = float(45,0,100)
+#@gui : Grain Size (px) = float(1.5,0.5,5)
+#@gui : Smudging (%) = float(35,0,100)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Edges:</b></span></small>")
+#@gui : Edge Strength (%) = float(50,0,100)
+#@gui : Edge Thickness (px) = float(1.5,0.5,8)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Paper and Colors:</b></span></small>")
+#@gui : Paper Texture (%) = float(35,0,100)
+#@gui : Paper Grain Size (px) = float(2,0.5,10)
+#@gui : Charcoal Color = color(30,28,28)
+#@gui : Paper Color = color(244,241,232)
+#@gui : sep = separator()
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/29</i>.</small>")
+fx_charcoal_new :
+  smooth_,bright,contrast,gam,local=${1-5}
+  slen,sangle,follow,grain,gsize,smudge=${6-11}
+  edge,ethick=${12-13}
+  paper,psize=${14-15}
+  cr,cg,cb,pr,pg,pb=${16-21}
+  srand 0
   foreach {
-    split_opacity l[0] {
-      compose_channels max
-      w,h={w},{h}
-      if $5 r. 150%,150%,1,1,6 fi
-      if $4 equalize. n. 0,255 fi
-      sharpen {$1*3} cut 0,255
-      if $6 +ir $7,$8 fi # Add highlights layer if required
-      ir[0] $2,$3
-      if !$15 ==[0] 0 fi
-      -|
-      +*[0] $10 +*[0] $11 *[0] $9
-      a[-3--1] c replace_color 0,0,0,0,0,${12-14}
-      r $w,$h,1,100%,2
+    split_opacity
+    l[0] {
+      to_rgb luminance
+      W,H:=w,h
+
+      # Tone adjustment (luminance stays in [0,255]).
+      if $smooth_ bilateral $smooth_,20 fi
+      if $local
+        +b. 2%
+        f.. "i + 2*$local%*(i - i#-1)"
+        rm.
+      fi
+      f "v = cut(i/255,0,1)^(1/$gam);
+         v = (v - 0.5)*(1 + $contrast%) + 0.5 + 0.5*$bright%;
+         255*cut(v,0,1)" # [0] = tones
+
+      # Stroke orientation field, blending a fixed angle and the contour tangents.
+      +structuretensors. b. 3
+      f. "a = 2*$sangle°;
+          n = i0 + i2;
+          coh = n>1e-5?sqrt((i0 - i2)^2 + 4*i1^2)/n:0;
+          t = atan2(2*i1,i0 - i2) + pi; # Doubled angle of the tangent
+          k = $follow%*coh;
+          th = 0.5*atan2((1 - k)*sin(a) + k*sin(t),(1 - k)*cos(a) + k*cos(t));
+          u = cos(th);
+          v = sin(th);
+          [ u*u,u*v,v*v ]" # [1] = diffusion tensors
+
+      # Grain smeared along the strokes.
+      $W,$H,1,1,"g"
+      b. {0.5*($gsize-0.5)}
+      if $slen smooth. [1],{$slen^2/8},0.8,30,2,0,1 fi
+      f. "(i - ia)/max(1e-5,sqrt(iv))" # [2] = stroke noise, zero mean and unit variance
+
+      # Edges from a difference of Gaussians.
+      +b[0] $ethick
+      +b[0] {1.6*$ethick}
+      -. ..
+      f. "cut((i - 4)*$edge%/12,0,1)"
+      rm.. # [3] = edge map
+
+      # Paper relief, lit from the top-left corner.
+      $W,$H,1,1,"g"
+      b. {0.5*$psize}
+      f. "i - j(1,1,0,0,0,1)"
+      f. "(i - ia)/max(1e-5,sqrt(iv))" # [4] = paper relief
+
+      # Deposit of charcoal on paper, then colorization.
+      f[0] "d = 1 - i/255;
+            z = i#2;
+            c = d + 0.9*$grain%*z*sqrt(max(0,d*(1 - d))+0.01);
+            c = cut((c - 0.5)*(1 + 0.3*$grain%) + 0.5,0,1);
+            e = cut(i#3*(1 + 0.5*z),0,1);
+            1 - (1 - c)*(1 - e)" # [0] = charcoal deposit
+
+      # Smudging, then paper tooth catching the charcoal.
+      if $smudge
+        +b[0] 4
+        f[0] "lerp(i,i#-1,0.8*$smudge%)"
+        rm.
+      fi
+      f[0] "cut(i*(1 + 0.8*$paper%*i#4*(1 - 0.5*i)),0,1)"
+      k[0,-1]
+      $W,$H,1,3,"c = i#0;
+                 s = 1 + 0.04*$paper%*i#1*(1 - c);
+                 col = lerp([ $pr,$pg,$pb ],[ $cr,$cg,$cb ],c);
+                 cut(s*col,0,255)"
+      k.
     }
     a c
   }
