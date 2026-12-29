@@ -39466,20 +39466,6 @@ equirectangular2nadirzenith :
     warp[0] [1],0,0,1 k...
   }
 
-#@cli fisheye : _center_x,_center_y,0<=_radius<=100,_amplitude>=0
-#@cli : Apply fish-eye deformation on selected images.
-#@cli : Default values: 'x=y=50', 'radius=50' and 'amplitude=1.2'.
-#@cli : $ image.jpg +fisheye ,
-fisheye : skip ${1=50},${2=50},${3=50},${4=1.2}
-  e[^-1] "Apply Fish-eye effect to image$?, centered at ($1%,$2%) with radius $3% and amplitude $4."
-  if !$4 return fi
-  foreach {
-    100%,100%,1,1 =. 1,$1%,$2% distance. 1 c. 0,$3% *. -1 n. 0,1 ^. {1/$4}
-    i.. ({-$1/100},{1-$1/100};{-$1/100},{1-$1/100}^{-$2/100},{-$2/100};{1-$2/100},{1-$2/100}) r.. .,.,1,2,3
-    n. 0,{max(w,h)} *[-2,-1]
-    warp.. .,1,1,1 rm.
-  }
-
 #@cli flower : _amplitude,_frequency,_offset_r[%],_angle,_center_x[%],_center_y[%],\
 # _boundary_conditions={ 0:Dirichlet | 1:Neumann | 2:Periodic | 3:Mirror }
 #@cli : Apply flower deformation on selected images.
@@ -59234,15 +59220,109 @@ fx_euclidean2polar :
   if !$4 to_a fi
   if $5 polar2euclidean $1%,$2%,$3,$4 else euclidean2polar $1%,$2%,$3,$4 fi
 
-#@gui Fish-Eye : fisheye, fisheye(1)
+#@gui Fish-Eye : fx_fisheye, fx_fisheye(0)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
-# Applies a fish-eye lens effect.
+# Simulate (or remove) the distortion of a real fish-eye lens.
 #@gui : "}, sep = separator()
-#@gui : Center (%) = ~point(50,50,0,255)
-#@gui : Radius = ~float(70,0,100)
-#@gui : Amplitude = ~float(1,0,2)
+#@gui : note = note("<small><span color="#CC3300"><b>Lens:</b></span></small>")
+#@gui : Mode = choice("Apply Fish-Eye","Remove Fish-Eye")
+#@gui : Projection = choice("Equidistant","Equisolid Angle","Stereographic","Orthographic")
+#@gui : Field of View (deg.) = ~float(130,1,175)
 #@gui : sep = separator()
-#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
+#@gui : note = note("<small><span color="#CC3300"><b>Framing:</b></span></small>")
+#@gui : Framing = choice("Fill Frame","Keep Long Edges","Whole Image","Circular")
+#@gui : Zoom (%) = float(100,20,300)
+#@gui : Elliptical Shape (%) = float(0,0,100)
+#@gui : Center = point(50,50,0,255,128,0,200,10)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Optical Defects:</b></span></small>")
+#@gui : Chromatic Aberration (%) = float(0,-5,5)
+#@gui : Vignetting (%) = float(0,0,100)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#CC3300"><b>Rendering:</b></span></small>")
+#@gui : Outside Area = choice("Background Color","Nearest","Mirror")
+#@gui : Background Color = color(0,0,0,255)
+#@gui : Interpolation = choice{1,"Linear","Cubic"}
+#@gui : Antialiasing = choice{1,"None","2x2","3x3","4x4"}
+#@gui : sep = separator()
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2026/12/29</i>.</small>")
+fx_fisheye :
+  mode,proj,fov,framing,zoom,ellip,cx,cy,ca,vign,outside=${1-11}
+  R,G,B,A,interp,aa=${12-17}
+  foreach {
+    if s<3 to_rgb elif s>4 k[0-3] fi
+    if $A<255" && "s==3 to_rgba fi
+    +f ":
+      const inverse = "$mode";
+      const proj = "$proj";
+      const framing = "$framing";
+      const outside = "$outside";
+      const nb = 1 + "$aa";
+      const interp = 1 + "$interp";
+      const ca = "$ca"%;
+      const vign = "$vign"%;
+      const zoom = "$zoom"%;
+
+      # Projection models 'r = fo*g(theta)' and their inverses.
+      g(t) = (proj==0?t:proj==1?2*sin(t/2):proj==2?2*tan(t/2):sin(t));
+      ig(q) = (proj==0?q:proj==1?(q<2?2*asin(q/2):pi):proj==2?2*atan(q/2):(q<1?asin(q):pi));
+
+      # Anisotropic scaling, to get circular (0%) or elliptical (100%) distortion.
+      const kx = (min(w,h)/w)^("$ellip"%);
+      const ky = (min(w,h)/h)^("$ellip"%);
+      const hw = kx*w/2;
+      const hh = ky*h/2;
+      const diag = norm(hw,hh);
+      const rmin = min(hw,hh);
+      const rref = framing==0?diag:framing==1?max(hw,hh):rmin;
+
+      # Focal lengths of the rectilinear image (fs) and of the fish-eye image (fo).
+      const fs = diag/tan("$fov"°/2);
+      const fo = rref/g(atan(rref/fs));
+      const xc = "$cx"%*(w - 1);
+      const yc = "$cy"%*(h - 1);
+
+      chan = c<3?c:1;
+      shift = c==0?ca:c==2?-ca:0;
+      sum = sum_a = sum_v = 0;
+      repeat (nb,sy,
+        repeat (nb,sx,
+          X = (x + (sx + 0.5)/nb - 0.5 - xc)*kx;
+          Y = (y + (sy + 0.5)/nb - 0.5 - yc)*ky;
+          r = norm(X,Y);
+          valid = 1;
+          inverse?(
+            theta = atan(r/(zoom*fs));
+            rs = fo*g(theta);
+          ):(
+            framing==3 && r>rmin?(valid = 0);
+            theta = ig(r/(zoom*fo));
+            theta<89.5°?(rs = fs*tan(theta)):(valid = 0; rs = 0);
+          );
+          k = r>0?rs*(1 + shift)/r:0;
+          U = xc + X*k/kx;
+          V = yc + Y*k/ky;
+          outside==0 && (U<-0.5 || V<-0.5 || U>w - 0.5 || V>h - 0.5)?(valid = 0);
+          valid?(
+            bound = outside==2?3:1;
+            val = i(#0,U,V,0,c,interp,bound);
+            alpha = s==4?i(#0,U,V,0,3,1,bound):255;
+            light = c<3?1 - vign*(1 - cos(min(theta,89.5°))^4):1;
+            val*=light;
+          ):(
+            val = [ "$R","$G","$B","$A" ][c];
+            alpha = "$A";
+          );
+          sum_v+=val;
+          alpha = c<3?cut(alpha,0,255):1;
+          sum+=val*alpha;
+          sum_a+=alpha;
+        );
+      );
+      sum_a>0?sum/sum_a:sum_v/(nb*nb)
+    "
+    k. c 0,255
+  }
 
 #@gui Flower : fx_flower, fx_flower_preview(1)
 #@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
