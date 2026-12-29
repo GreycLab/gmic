@@ -2144,13 +2144,62 @@ bool gmic::get_debug_info(const char *s, unsigned int &line_number, unsigned int
   return false;
 }
 
+#if cimg_use_openmp!=0
+// The copies of the interpreter that threads run the run() of parallel evaluations on:
+// copy, thread id, OpenMP level. The helpers below need mutex 24.
+inline CImgList<void*>& gmic_own_copies() {
+  static CImgList<void*> val;
+  return val;
+}
+// The OpenMP level of the calling thread. OpenMP 2.0 has no levels: 0 with nested parallel
+// regions off, else -1 (unknown).
+inline int gmic_omp_level() {
+#if _OPENMP>=200805
+  return omp_get_level();
+#else
+  return omp_get_nested()?-1:0;
+#endif
+}
+// The entry of p in gmic_own_copies(), or 0 if p is not a running copy.
+inline const CImg<void*> *gmic_own_copy(const void *const p) {
+  const CImgList<void*> &list = gmic_own_copies();
+  cimglist_for(list,k) if (list[k][0]==p) return &list[k];
+  return 0;
+}
+// Whether p is a copy that another thread runs at the OpenMP level of the calling thread or
+// deeper (false if the level is unknown): its run is not that of an evaluation of this thread.
+inline bool gmic_is_others_copy(const void *const p) {
+  const CImg<void*> *const copy = gmic_own_copy(p);
+  const int level = copy?gmic_omp_level():-1;
+  return level>=0 && (*copy)[1]!=get_tid() && (int)(cimg_long)(*copy)[2]>=level;
+}
+// The index in gmic_runs() of the run with image list p_list of the innermost copy that the
+// calling thread runs, or -1.
+inline int gmic_own_run(const void *const p_list) {
+  const CImgList<void*> &grl = gmic_runs(), &list = gmic_own_copies();
+  if (!p_list || list.is_empty()) return -1;
+  void *const tid = get_tid();
+  for (int k = list.width() - 1; k>=0; --k) if (list[k][1]==tid)
+    for (int p = grl.width() - 1; p>=0; --p)
+      if (grl[p] && grl[p][0]==list[k][0] && grl[p][1]==p_list) return p;
+  return -1;
+}
+#endif
 // Search G'MIC by image list (if 'p_list!=0') *or* thread_id (if 'p_list==0').
 const CImg<void*> gmic::current_run(const char *const func_name, void *const p_list) {
   CImgList<void*> &grl = gmic_runs();
   void *const tid = p_list?(void*)0:get_tid();
   int p;
+#if cimg_use_openmp!=0 // (the caller holds mutex 24)
+  // The innermost copy that the calling thread runs, else the latest run that is not that of a
+  // copy that another thread runs at the same OpenMP level or deeper.
+  if ((p = gmic_own_run(p_list))<0)
+#endif
   for (p = grl.width() - 1; p>=0; --p) {
     const CImg<void*> &gr = grl[p];
+#if cimg_use_openmp!=0
+    if (gr && p_list && gr[1]==(void*)p_list && gmic_is_others_copy(gr[0])) continue;
+#endif
     if (gr && ((p_list && gr[1]==(void*)p_list) || (!p_list && gr[7]==tid))) break;
   }
   if (p<0) { // Instance not found!
@@ -2381,7 +2430,9 @@ double gmic::mp_run(char *const str, void *const p_mp, const T& pixel_type) {
   typedef typename CImg<T>::_cimg_math_parser _cimg_math_parser;
   _cimg_math_parser &mp = *(_cimg_math_parser*)p_mp;
   try { gr = current_run("Function 'run()'",&mp.imglist); } catch (...) { cimg::mutex(24,0); throw; }
+#if cimg_use_openmp==0
   cimg::mutex(24,0);
+#endif // (else unlocked once the copy is made)
   double res = cimg::type<double>::nan();
   gmic &gmic_instance = *(gmic*)gr[0];
   CImgList<T> &images = *(CImgList<T>*)gr[1];
@@ -2395,9 +2446,46 @@ double gmic::mp_run(char *const str, void *const p_mp, const T& pixel_type) {
 #else
   const unsigned int n_thread = omp_get_thread_num();
 #endif
+#if cimg_use_openmp==0
   const bool is_parallel_run = n_thread && mp.is_noncritical_run;
+#else
+  // In a parallel evaluation, each thread runs the pipeline on its own copy of the interpreter,
+  // thread 0 included, unless the instance found is the copy that the thread runs at this OpenMP
+  // level (a run() nested in its pipeline runs on it, as on the interpreter with one thread).
+  // The copy is made and registered under mutex 24, which set() and store() hold to write.
+  const int omp_level = gmic_omp_level();
+  bool is_parallel_run = (n_thread || omp_get_num_threads()>1) && mp.is_noncritical_run;
+  gmic *p_copy = 0;
+  try {
+    const CImg<void*> *const own = omp_level>=0?gmic_own_copy(&gmic_instance):0;
+    if (own && (*own)[1]==get_tid() && (int)(cimg_long)(*own)[2]==omp_level) is_parallel_run = false;
+    if (is_parallel_run) {
+      p_copy = new gmic(gmic_instance);
+      CImg<void*>::vector(p_copy,get_tid(),(void*)(cimg_long)omp_level).move_to(gmic_own_copies());
+    }
+  } catch (...) { cimg::mutex(24,0); delete p_copy; throw; }
+  cimg::mutex(24,0);
+#endif
 
+#if cimg_use_openmp==0
   gmic *const p_gmic_instance = is_parallel_run?new gmic(gmic_instance):&gmic_instance;
+#else
+  gmic *const p_gmic_instance = is_parallel_run?p_copy:&gmic_instance;
+  struct _own_copy_guard { // Owns the copy: takes it off the list, then deletes it. Never throws.
+    gmic *const p;
+    explicit _own_copy_guard(gmic *const _p):p(_p) {}
+    ~_own_copy_guard() {
+      if (!p) return;
+      cimg::mutex(24);
+      try {
+        CImgList<void*> &list = gmic_own_copies();
+        cimglist_for(list,k) if (list[k][0]==(void*)p) { list.remove(k); break; }
+      } catch (...) {}
+      cimg::mutex(24,0);
+      delete p;
+    }
+  } own_copy_guard(p_copy);
+#endif
   CImg<char> is_error;
   char sep;
   if (p_gmic_instance->is_debug_info && p_gmic_instance->debug_line!=~0U) {
@@ -2417,7 +2505,9 @@ double gmic::mp_run(char *const str, void *const p_mp, const T& pixel_type) {
   } catch (...) {
     p_gmic_instance->callstack.remove();
     p_gmic_instance->is_return = false;
+#if cimg_use_openmp==0
     if (is_parallel_run) delete p_gmic_instance;
+#endif
     throw;
   }
   if (!is_error && mp.is_pixelwise_evaluation && imglist_data && imglist_data!=mp.imglist._data)
@@ -2428,7 +2518,9 @@ double gmic::mp_run(char *const str, void *const p_mp, const T& pixel_type) {
   if (is_error || !p_gmic_instance->status || !*p_gmic_instance->status ||
       sscanf_lfc(p_gmic_instance->status,&res,&sep)!=1)
     res = cimg::type<double>::nan();
+#if cimg_use_openmp==0
   if (is_parallel_run) delete p_gmic_instance;
+#endif
   if (is_error)
     throw CImgArgumentException("[" cimg_appname "_math_parser] CImg<%s>: Function 'run()': %s",
                                 cimg::type<T>::string(),is_error.data());
