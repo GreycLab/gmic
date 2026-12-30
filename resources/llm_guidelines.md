@@ -37,7 +37,7 @@
 24. Prefix main filter cmd with `fx_`; optional custom preview cmd uses `<main_name>_preview`.
 25. Start `#@gui` params with these exact 3 lines:
 ~~~
-#@gui : Description = note{"<span color="#EE5500"><b>Description:</b></span> \
+#@gui : Description = note{"<span color="#FF7024"><b>Description:</b></span> \
 # A one-line description of what the filter does. Keep it short and concise.
 #@gui : "}, sep = separator()
 ~~~
@@ -52,7 +52,7 @@
 30. Include `Random Seed` only if preview closely matches final rendered output.
 31. Group related params (e.g., "Colors", "Geometry") between two `separator()` entries, with group header note right after first separator:
 ~~~
-#@gui : note = note("<small><span color="#CC3300"><b>Colors:</b></span></small>")
+#@gui : note = note("<small><span color="#FF5C40"><b>Colors:</b></span></small>")
 ~~~
 32. No default arg values in `fx_*` cmds (avoid `${1=10}`); G'MIC-Qt always passes all parameter values.
 33. If >6 params, unpack into named vars at cmd start instead of `$1`, `$2`, etc.:
