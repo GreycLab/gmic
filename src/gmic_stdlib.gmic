@@ -39232,18 +39232,6 @@ stencil : check "${1=3}>=0 && ${2=1}>=0 && ${3=8}>=0"
   e[^-1] "Apply stencil filter to image$?, with radius $1, smoothness $2 and $3 iterations."
   n 0,1 repeat $3 { b $1 unsharp {$1+$2},1000 c 0,255 }
 
-#@cli stencilbw : _edges>=0,_smoothness>=0
-#@cli : Apply B&W stencil effect on selected images.
-#@cli : Default values: 'edges=15' and 'smoothness=10'.
-#@cli : $ image.jpg +stencilbw 40,4
-stencilbw : skip ${1=15},${2=10}
-  e[^-1] "Apply B&W stencil effect to image$?, with edges $1 and smoothness $2."
-  foreach {
-    split_opacity luminance[0] n[0] 0,255
-    +edges[0] $1 quantize[0] 3,0,1 b[0] $2
-    sharpen[0] 1000000 n[0] 0,1 *[0,-1] n[0] 0,255 a c
-  }
-
 #@cli stylize : [style_image],_fidelity_finest,_fidelity_coarsest,_fidelity_smoothness_finest>=0,\
 # _fidelity_smoothnes_coarsest>=0,0<=_fidelity_chroma<=1,_init_type,_init_resolution>=0,init_max_gradient>=0,\
 # _patch_size_analysis>0,_patch_size_synthesis>0,_patch_size_synthesis_final>0,_nb_matches_finest>=0,\
@@ -53292,22 +53280,6 @@ fx_vector_painting :
 
 #@gui ____<b>Black & White</b>
 #-------------------------------
-
-#@gui B&W Stencil : fx_stencilbw, fx_stencilbw(0)
-#@gui : Description = note{"<span color="#FF7024"><b>Description:</b></span> \
-# Converts the image to a black and white stencil.
-#@gui : "}, sep = separator()
-#@gui : Threshold = ~float(10,0,30)
-#@gui : Smoothness = ~float(10,0,30)
-#@gui : Hue = ~float(0,0,360)
-#@gui : Saturation = ~float(0,0,1)
-#@gui : sep = separator()
-#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
-fx_stencilbw :
-  stencilbw $1,$2
-  if $3||$4 foreach {
-    split_opacity /[0] 255 i[0] 100%,100%,1,1,$4 i[0] 100%,100%,1,1,$3 a[0-2] c hsv2rgb[0] a c
-  } fi
 
 #@gui Banknote Engraving : fx_banknote_engraving, fx_banknote_engraving(0)
 #@gui : Description = note{"<span color="#FF7024"><b>Description:</b></span> \
@@ -73036,31 +73008,6 @@ fx_animate_pencilbw : skip "${4=}"
 fx_animate_pencilbw_preview : skip "${4=}"
   fx_animate_preview pencilbw,"${5-6}",\
                                  "${7-8}"
-
-#@gui B&W Stencil [Animated] : fx_animate_stencilbw, fx_animate_stencilbw_preview(1)
-#@gui : Description = note{"<span color="#FF7024"><b>Description:</b></span> \
-# Animates a stencil threshold effect.
-#@gui : "}, sep = separator()
-#@gui : Frames = _int(10,2,100)
-#@gui : Output Frames = _bool(1)
-#@gui : Output Files = _bool()
-#@gui : Output Folder = _folder()
-#@gui : note = note{"\n<b>Starting Parameters :</b>"}
-#@gui : Edge Threshold = float(10,0,30)
-#@gui : Smoothness = float(10,0,30)
-#@gui : note = note{"\n<b>Ending Parameters :</b>"}
-#@gui : Edge Threshold = float(10,0,30)
-#@gui : Smoothness = float(20,0,30)
-#@gui : sep = separator()
-#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2010/12/29</i>.</small>")
-fx_animate_stencilbw : skip "${4=}"
-  if $3 filename="$4/gmic_stencilbw.png" else filename="" fi
-  animate stencilbw,"${5-6}",\
-                    "${7-8}",$1,$2,{:$filename}
-
-fx_animate_stencilbw_preview : skip "${4=}"
-  fx_animate_preview stencilbw,"${5-6}",\
-                                  "${7-8}"
 
 #@gui Cartoon [Animated] : fx_animate_cartoon, fx_animate_cartoon_preview(0)
 #@gui : Description = note{"<span color="#FF7024"><b>Description:</b></span> \
