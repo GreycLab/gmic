@@ -4845,21 +4845,24 @@ echo_file : skip "${2='\n'}"
 
 #@cli font : { 'Font_name' | font_number | font.gmz },_font_height[%]>0,_is_bold={ 0:No | 1:Yes }
 #@cli : Return font identifier (variable name) that can be further used in command `text` as a custom font.
-#@cli : 'Font name' can be { Acme | Arial | ArialBlack | BlackOpsOne | BlackChancery | CabinSketch | Caprasimo | \
-# CarnevaleeFreakshow | CheeseBurger | Cheque | ChequeBlack | Chlorinar | ComicSansMS | CourierNew | Creepster | \
-# Georgia | Hidayatullah | Impact | Jaro | Lobster | LuckiestGuy | Macondo | MedievalSharp | OdinRounded | Oswald | \
-# PalatinoLinotype | PlayfairDisplay | Roboto | Satisfy | Sofia | SundayMilk | TexGyreAdventor | TimesNewRoman | \
-# TitanOne | Typewriter | Verdana }.
+#@cli : 'Font name' can be { Acme | Alfa Slab One | Arial | Arial Black | Bangers | Black Chancery | Black Ops One | \
+# Cabin Sketch | Caprasimo | Carlito | Carnevalee Freakshow | Caveat | CheeseBurger | Cheque | Cheque Black | \
+# Chlorinar | Comic Sans MS | Courier New | Creepster | EB Garamond | Fira Code | Georgia | Great Vibes | \
+# Hidayatullah | Impact | Inter | Jaro | Libre Baskerville | Lobster | Luckiest Guy | Macondo | MedievalSharp | \
+# Merriweather | Montserrat | Odin Rounded | OpenSans | Orbitron | Oswald | Pacifico | Palatino Linotype | \
+# Permanent Marker | Playfair Display | Roboto | Roboto Slab | Satisfy | Sofia | Sunday Milk | Tex Gyre Adventor | \
+# Titan One | Times New Roman | Typewriter | Verdana }.
 #@cli : If a filename 'font.gmz' is specified, it must be a file converted with command `font2gmz`.
 #@cli : Default values: 'font_height=64' and 'is_bold=0'.
 #@cli : $ 400,300,1,3 text "Hello World!",0.5~,0.5~,${"font \"Cheese Burger\",80"},1,255,255,128
 +font : check "isint(${2=24},1) && isbool(${3=0})"
-  fonts="Acme","Arial","Arial Black","Black Ops One","Black Chancery","Cabin Sketch","Caprasimo",\
-        "Carnevalee Freakshow","Cheese Burger","Cheque","Cheque Black","Chlorinar","Comic Sans MS",\
-        "Courier New","Creepster","Georgia","Hidayatullah","Impact","Jaro","Lobster","Luckiest Guy",\
-        "Macondo","Medieval Sharp","Odin Rounded","Oswald","Palatino Linotype","Playfair Display",\
-        "Roboto","Satisfy","Sofia","Sunday Milk","Tex Gyre Adventor","Times New Roman","Titan One",\
-        "Typewriter","Verdana"
+  fonts="Acme","Alfa Slab One","Arial","Arial Black","Bangers","Black Chancery","Black Ops One","Cabin Sketch",\
+        "Caprasimo","Carlito","Carnevalee Freakshow","Caveat","CheeseBurger","Cheque","Cheque Black","Chlorinar",\
+        "Comic Sans MS","Courier New","Creepster","EB Garamond","Fira Code","Georgia","Great Vibes","Hidayatullah",\
+        "Impact","Inter","Jaro","Libre Baskerville","Lobster","Luckiest Guy","Macondo","MedievalSharp","Merriweather",\
+        "Montserrat","Odin Rounded","OpenSans","Orbitron","Oswald","Pacifico","Palatino Linotype","Permanent Marker",\
+        "Playfair Display","Roboto","Roboto Slab","Satisfy","Sofia","Sunday Milk","Tex Gyre Adventor","Titan One",\
+        "Times New Roman","Typewriter","Verdana"
   if "s = ['$1']; find(s,'.gmz')==size(s) - 4" font="$1" is_file=1
   elif "isint($1)" arg0 {$1%narg($fonts)},$fonts font=${} is_file=0
   else font="$1" is_file=0
@@ -5091,24 +5094,40 @@ echo_file : skip "${2='\n'}"
 # [Internal] Generate all custom G'MIC fonts and upload them to the G'MIC server.
 update_fonts :
   fonts="Acme",\
+        "Alfa Slab One",\
         "Arial",\
         "Arial Black",\
+        "Bangers",\
         "Black Ops One",\
         "Cabin Sketch",\
         "Caprasimo",\
+        "Carlito",\
+        "Caveat",\
         "Comic Sans MS",\
         "Courier New",\
         "Creepster",\
+        "EB Garamond",\
+        "Fira Code",\
         "Georgia",\
+        "Great Vibes",\
         "Impact",\
+        "Inter",\
         "Jaro",\
+        "Libre Baskerville",\
         "Luckiest Guy",\
         "Macondo",\
         "MedievalSharp",\
+        "Merriweather",\
+        "Montserrat",\
+        "OpenSans",\
+        "Orbitron",\
         "Oswald",\
+        "Pacifico",\
         "Palatino Linotype",\
+        "Permanent Marker",\
         "Playfair Display",\
         "Roboto",\
+        "Roboto Slab",\
         "Satisfy",\
         "Sofia",\
         "Titan One",\
@@ -5120,7 +5139,7 @@ update_fonts :
 
   nb_fonts:=narg($fonts)
   repeat narg($fonts) {
-    arg0 $>,$fonts font=${} basename $font 0 => ${} name={b} rm. strvar $name varname=${}
+    arg0 $>,$fonts font=${} basename $font 0 => ${} name={b} rm. strvar $name ('${}') discard. {'_'} varname={t} rm.
     outfile=$_path_rc/font_$varname.gmz
     e " - "$name
 
@@ -62605,11 +62624,13 @@ fx_vhs_filter :
 #@gui : "}, sep = separator()
 #@gui : Text = text{"\\251 G'MIC"}
 #@gui : Opacity = float(0.4,0,1)
-#@gui : Font = choice(27,"Acme","Arial","Arial Black","Black Ops One","Black Chancery","Cabin Sketch",\
-# "Caprasimo","Carnevalee Freakshow","Cheese Burger","Cheque","Cheque Black","Chlorinar","Comic Sans MS",\
-# "Courier New","Creepster","Georgia","Hidayatullah","Impact","Jaro","Lobster","Luckiest Guy","Macondo",\
-# "Medieval Sharp","Odin Rounded","Oswald","Palatino Linotype","Playfair Display","Roboto","Satisfy","Sofia",\
-# "Sunday Milk","Tex Gyre Adventor","Times New Roman","Titan One","Typewriter","Verdana")
+#@gui : Font = choice(27,"Acme","Alfa Slab One","Arial","Arial Black","Bangers","Black Chancery","Black Ops One",\
+# "Cabin Sketch","Caprasimo","Carlito","Carnevalee Freakshow","Caveat","CheeseBurger","Cheque","Cheque Black",\
+# "Chlorinar","Comic Sans MS","Courier New","Creepster","EB Garamond","Fira Code","Georgia","Great Vibes",\
+# "Hidayatullah","Impact","Inter","Jaro","Libre Baskerville","Lobster","Luckiest Guy","Macondo","MedievalSharp",\
+# "Merriweather","Montserrat","Odin Rounded","OpenSans","Orbitron","Oswald","Pacifico","Palatino Linotype",\
+# "Permanent Marker","Playfair Display","Roboto","Roboto Slab","Satisfy","Sofia","Sunday Milk","Tex Gyre Adventor",\
+# "Titan One","Times New Roman","Typewriter","Verdana")
 #@gui : Size = int(50,13,512)
 #@gui : Bold Face = bool()
 #@gui : Angle = float(25,0,360)
@@ -70653,11 +70674,13 @@ fx_plasma :
 # Adds a quick copyright text overlay.
 #@gui : "}, sep = separator()
 #@gui : Text = text{"\\251 John Doe"}
-#@gui : Font = choice(24,"Acme","Arial","Arial Black","Black Ops One","Black Chancery","Cabin Sketch",\
-# "Caprasimo","Carnevalee Freakshow","Cheese Burger","Cheque","Cheque Black","Chlorinar","Comic Sans MS",\
-# "Courier New","Creepster","Georgia","Hidayatullah","Impact","Jaro","Lobster","Luckiest Guy","Macondo",\
-# "Medieval Sharp","Odin Rounded","Oswald","Palatino Linotype","Playfair Display","Roboto","Satisfy","Sofia",\
-# "Sunday Milk","Tex Gyre Adventor","Times New Roman","Titan One","Typewriter","Verdana")
+#@gui : Font = choice(27,"Acme","Alfa Slab One","Arial","Arial Black","Bangers","Black Chancery","Black Ops One",\
+# "Cabin Sketch","Caprasimo","Carlito","Carnevalee Freakshow","Caveat","CheeseBurger","Cheque","Cheque Black",\
+# "Chlorinar","Comic Sans MS","Courier New","Creepster","EB Garamond","Fira Code","Georgia","Great Vibes",\
+# "Hidayatullah","Impact","Inter","Jaro","Libre Baskerville","Lobster","Luckiest Guy","Macondo","MedievalSharp",\
+# "Merriweather","Montserrat","Odin Rounded","OpenSans","Orbitron","Oswald","Pacifico","Palatino Linotype",\
+# "Permanent Marker","Playfair Display","Roboto","Roboto Slab","Satisfy","Sofia","Sunday Milk","Tex Gyre Adventor",\
+# "Titan One","Times New Roman","Typewriter","Verdana")
 #@gui : Size (%) = float(10,0,50)
 #@gui : Bold Face = ~bool()
 #@gui : Color = color(255,255,255)
