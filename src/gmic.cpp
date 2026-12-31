@@ -7823,11 +7823,11 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             arg_exec+=2; arg_exec_text+=2;
           }
 
-#ifdef gmic_noexec
+#if gmic_allow_exec!=1
           print(0,"Execute external command '%s' %s (skipped, no exec allowed).",
                 arg_exec_text,
                 is_verbose?"in verbose mode":"");
-#else // #ifdef gmic_noexec
+#else // #if gmic_allow_exec!=1
           print(0,"Execute external command '%s' %s",
                 arg_exec_text,
                 is_verbose?"in verbose mode.\n":".");
@@ -7839,7 +7839,7 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           CImg<char>::string(title).move_to(status);
           if (errcode) print(0,"Command 'exec' returned error code %d.",
                              errcode);
-#endif // #ifdef gmic_noexec
+#endif // #if gmic_allow_exec!=1
           ++position;
           continue;
         }
