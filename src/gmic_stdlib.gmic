@@ -10376,7 +10376,7 @@ parse_gui_json :
 
       if ['$type']=='bool'
         if lowercase(['$arg0'])=='false' arg0=0 elif lowercase(['$arg0'])=='true' arg0=1 elif !isnum($arg0) arg0=0 fi
-        ('"      { \"type\": \"bool\", \"name\": \""$name"\", \"value\": \""$arg0"\", \"pos\": "\
+        ('"      { \"type\": \"bool\", \"name\": \""$name"\", \"value\": "{bool($arg0)}", \"pos\": "\
           "\""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
@@ -10390,7 +10390,7 @@ parse_gui_json :
         value=0 n=0 choices=
         l[] { if isnum($arg0)&&isint($arg0) value=$arg0 n+=1 fi onfail }
         c= repeat $nbargs-$n { a=$> choices.=${c}"\""$>"\": \""${arg{$n+$a}}"\"" c=", " }
-        ('"      { \"type\": \"choice\", \"name\": \""$name"\", \"value\": \""$value"\", \"pos\": \""$ppos"\", "\
+        ('"      { \"type\": \"choice\", \"name\": \""$name"\", \"value\": "{_round($value)}", \"pos\": \""$ppos"\", "\
           "\"choices\": { "$choices" }"$visibility" }"$sepp\n')
         ppos+=1
 
@@ -10404,13 +10404,13 @@ parse_gui_json :
         ppos+=$nbargs
 
       elif ['$type']=='int'
-        ('"      { \"type\": \"int\", \"name\": \""$name"\", \"value\": \""$arg0"\", \"min\": \""$arg1"\", "\
-          "\"max\": \""$arg2"\", \"pos\": \""$ppos"\""$visibility" }"$sepp\n')
+        ('"      { \"type\": \"int\", \"name\": \""$name"\", \"value\": "{_round($arg0)}", "\
+          "\"min\": "{_round($arg1)}", \"max\": "{_round($arg2)}", \"pos\": \""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
       elif ['$type']=='float'
-         ('"      { \"type\": \"float\", \"name\": \""$name"\", \"value\": \""$arg0"\", \"min\": \""$arg1"\", "\
-           "\"max\": \""$arg2"\", \"pos\": \""$ppos"\""$visibility" }"$sepp\n')
+         ('"      { \"type\": \"float\", \"name\": \""$name"\", \"value\": "{_$arg0}", \"min\": "{_$arg1}", "\
+           "\"max\": "{_$arg2}", \"pos\": \""$ppos"\""$visibility" }"$sepp\n')
         ppos+=1
 
       elif isin(['$type'],'file','filein','fileout')
@@ -13017,6 +13017,8 @@ update_gmic_studio :
   um parse_gui_trigger_json
   ot. gmic_studio.json
   rm.
+
+  q
 
   # Generate thumbnails.
   m "parse_gui_trigger_thumbnails : _update_gmic_studio $*"
