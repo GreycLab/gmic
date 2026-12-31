@@ -471,22 +471,22 @@ native: fetch_headers # Optimized with architecture-specific flags, with OpenCV 
 # Debug builds.
 #
 dev: fetch_headers # Without optimizations enabled, used for quick compile
-	$(MAKE) --no-print-directory "CFLAGS+=$(GMIC_STD_CFLAGS) -Dcimg_verbosity=3" "LIBS+=gmic.o $(GMIC_STD_LIBS)" gmic.o _cli
+	$(MAKE) --no-print-directory "CFLAGS+=$(GMIC_STD_CFLAGS) -Dgmic_allow_exec -Dcimg_verbosity=3" "LIBS+=gmic.o $(GMIC_STD_LIBS)" gmic.o _cli
 	$(STRIP) gmic$(EXE)
 
 debug: fetch_headers # With sanitize-address enabled and symbols kept, to track bugs
-	$(MAKE) --no-print-directory "CFLAGS+=$(GMIC_STD_CFLAGS) $(DEBUG_CFLAGS)" "LIBS+=gmic.o $(GMIC_STD_LIBS)" gmic.o _cli
+	$(MAKE) --no-print-directory "CFLAGS+=$(GMIC_STD_CFLAGS) $(DEBUG_CFLAGS) -Dgmic_allow_exec" "LIBS+=gmic.o $(GMIC_STD_LIBS)" gmic.o _cli
 
 valgrind: fetch_headers # With symbols kept, to track bugs with valgrind
-	$(MAKE) --no-print-directory "CFLAGS+=$(GMIC_STD_CFLAGS) $(OPT_CFLAGS) -g" "LIBS+=gmic.o $(GMIC_STD_LIBS) $(OPT_LIBS)" gmic.o _cli
+	$(MAKE) --no-print-directory "CFLAGS+=$(GMIC_STD_CFLAGS) $(OPT_CFLAGS) -Dgmic_allow_exec  -g" "LIBS+=gmic.o $(GMIC_STD_LIBS) $(OPT_LIBS)" gmic.o _cli
 
 # Profiling builds.
 #
 perf: fetch_headers # With optimization enabled and symbols kept, for code profiling
-	$(MAKE) --no-print-directory "CFLAGS+=$(GMIC_STD_CFLAGS) $(OPT_CFLAGS) -g" "LIBS+=gmic.o $(GMIC_STD_LIBS) $(OPT_LIBS)" gmic.o _cli
+	$(MAKE) --no-print-directory "CFLAGS+=$(GMIC_STD_CFLAGS) $(OPT_CFLAGS) -Dgmic_allow_exec -g" "LIBS+=gmic.o $(GMIC_STD_LIBS) $(OPT_LIBS)" gmic.o _cli
 
 gprof: fetch_headers # With optimization enabled, symbols kept and gprof enabled, for code profiling
-	$(MAKE) --no-print-directory "CFLAGS+=$(GMIC_STD_CFLAGS) $(OPT_CFLAGS) -g -pg" "LIBS+=gmic.o $(GMIC_STD_LIBS) $(OPT_LIBS)" gmic.o _cli
+	$(MAKE) --no-print-directory "CFLAGS+=$(GMIC_STD_CFLAGS) $(OPT_CFLAGS) -Dgmic_allow_exec -g -pg" "LIBS+=gmic.o $(GMIC_STD_LIBS) $(OPT_LIBS)" gmic.o _cli
 
 _cli: gmic$(EXE)
 
@@ -627,7 +627,7 @@ libcgmic_static.o: gmic_libc.cpp CImg.h gmic_libc.h gmic.h
 use_libcgmic_static: use_libcgmic.c gmic_libc.h
 	$(CC) -std=c99 -o use_libcgmic_static use_libcgmic.c -lcgmic_static $(LIBS)
 
-# G'MIC Online
+# G'MIC Studio
 #--------------
 GMIC_STUDIO_LIB_PATH ?= /usr/lib/x86_64-linux-gnu/
 GMIC_STUDIO_MANDATORY_CFLAGS = -std=c++11 -pedantic -Wall -Wextra -Wfatal-errors -Werror=unknown-pragmas -Werror=unused-label -Wshadow -Dcimg_date=\\\"\\\" -Dcimg_time=\\\"\\\" -Dcimg_use_zlib -I. $(CHECK_SHARED_IMAGES_CFLAGS) $(ZLIB_CFLAGS) $(PRERELEASE_CFLAGS) $(EXTRA_CFLAGS)
