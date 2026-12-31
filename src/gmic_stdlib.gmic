@@ -42682,6 +42682,186 @@ math_lib :
 mad :
   if $! +-. {ic} abs. u {1.4826*ic} rm. else u 0 fi
 
+#@cli match_regex : arg1,_arg2,...,_argN,"regex"
+#@cli : Set status to the list of indices (starting from 0) of the arguments matching the regular expression.
+#@cli : The status is empty if no argument matches.
+#@cli : Supported syntax: . [..] [^..] ( ) | * + ? ^ $ \d \w \s \D \W \S \x
+match_regex : check $#>1
+  l[] {
+    ({'_$-1'},0) len:=w-2
+    $=arg repeat $#-1 { k:=$>+1 ({'_${arg$k}'},0) } # '_' is a marker, to allow empty strings
+    a x _$0_run {$#-1},$len rm # Leave the image list of the caller untouched.
+  }
+
+#@cli match_glob : arg1,_arg2,...,_argN,"pattern"
+#@cli : Same as 'match_regex', but using shell globbing syntax: * ? [..] [!..] \x
+#@cli : The whole string must match. '*' and '?' don't match '/', nor a leading '.'.
+match_glob : check $#>1
+  l[] {
+    ({'_$-1'}) _$0_regex len:=w-2
+    $=arg repeat $#-1 { k:=$>+1 ({'_${arg$k}'},0) }
+    a x _match_regex_run {$#-1},$len rm
+  }
+
+# Convert glob pattern (image [-1]) to a regular expression.
+_match_glob_regex :
+  {13*w+4}
+  eval. "
+    n = w#-2; o = 0;
+    emit(c) = (i(o++) = c);
+    emits(s) = (copy(i[o],s); o += size(s));
+    emit(_'_'); emit(_'^');
+    for (k = 1, k<n, ++k,
+      c = i[#-2,k]; start = k==1 || i[#-2,k-1]==_'/';
+      c==_'*'?(
+        while (k+1<n && i[#-2,k+1]==_'*', ++k);
+        !start?emits('[^/]*'):
+        k+1<n && i[#-2,k+1]==_'.'?emits('[^./][^/]*'):emits('([^./][^/]*)?');  # Leading '.' must be explicit.
+      ):
+      c==_'?'?(start?emits('[^./]'):emits('[^/]')):
+      c==_'['?(
+        e = k + 1; i[#-2,e]==_'!' || i[#-2,e]==_'^'?++e;
+        for (++e, e<n && i[#-2,e]!=_']', ++e);
+        e<n?(
+          emit(_'['); ++k;
+          i[#-2,k]==_'!' || i[#-2,k]==_'^'?(emit(_'^'); emit(_'/'); start?emit(_'.'); ++k);
+          while (k<e, emit(i[#-2,k]); ++k);
+          emit(_']');
+        ):(emit(92); emit(c));
+      ):(
+        c==92 && k+1<n?(c = i[#-2,++k]);
+        find([46,43,42,63,40,41,124,91,93,123,125,94,36,92],c)>=0?emit(92);
+        emit(c);
+      );
+    );
+    emit(_'$'); set('_o',o)"
+  rm.. z. 0,$_o # Keep a terminating 0.
+
+# $1: number of strings, $2: length of the regular expression.
+_match_regex_run :
+  _err=0
+  eval "D = vector256(0); W = D; S = D; A = D;
+    cfill(v,a,b) = for (c = a, c<=b, ++c, v[c] = 1);
+    cfill(D,_'0',_'9'); copy(W,D); cfill(W,_'a',_'z'); cfill(W,_'A',_'Z'); W[_'_'] = 1;
+    S[32] = 1; cfill(S,9,13); cfill(A,1,255);
+
+    # Read the regular expression.
+    len = 0; while (i[len+1], ++len);
+    const N = 2*$2 + 8;
+    type = vector(#N,0); o1 = vector(#N,-1); o2 = o1; cls = o1; C = vector(#256*($2+1));
+    nb = 0; nc = 0;
+    new(t,a,b) = (type[nb] = t; o1[nb] = a; o2[nb] = b; ++nb; nb - 1);  # 0=eps 1=char 2=split 3=^ 4=$ 5=match
+
+    # Thompson construction.
+    st = vector(#6*($2+1)); sp = 0;
+    as = -1; ae = new(0,-1,-1); cs = ce = new(0,-1,-1); ps = pe = -1;
+    flush() = (ps>=0?(o1[ce] = ps; ce = pe; ps = -1));
+    close_alt() = (flush(); as<0?(o1[ce] = ae; as = cs):(as = new(2,as,cs); o1[ce] = ae));
+
+    escape(c) = (
+      tmp = vector256(0);
+      c==_'d' || c==_'D'?copy(tmp,D):
+      c==_'w' || c==_'W'?copy(tmp,W):
+      c==_'s' || c==_'S'?copy(tmp,S):
+      (tmp[c==_'t'?9:c==_'n'?10:c] = 1);
+      c==_'D' || c==_'W' || c==_'S'?for (q = 1, q<256, ++q, tmp[q] = !tmp[q]);
+      tmp
+    );
+
+    for (k = 1, k<=len, ++k,
+      c = i[k];
+      c==_'('?(
+        flush(); copy(st[sp],[as,ae,cs,ce]); sp += 4;
+        as = -1; ae = new(0,-1,-1); cs = ce = new(0,-1,-1);
+      ):c==_')'?(
+        sp?(
+          close_alt(); s0 = as; e0 = ae; sp -= 4;
+          as = st[sp]; ae = st[sp+1]; cs = st[sp+2]; ce = st[sp+3];
+          ps = s0; pe = e0;
+        ):set('_err',1);
+      ):c==_'|'?(
+        close_alt(); cs = ce = new(0,-1,-1);
+      ):c==_'*' || c==_'+' || c==_'?'?(
+        ps<0?set('_err',2):(
+          E = new(0,-1,-1);
+          c==_'*'?(s0 = new(2,ps,E); o1[pe] = s0; ps = s0):
+          c==_'+'?(type[pe] = 2; o1[pe] = ps; o2[pe] = E):
+          (ps = new(2,ps,E); o1[pe] = E);
+          pe = E;
+        );
+      ):(
+        flush(); pe = new(0,-1,-1);
+        c==_'^'?(ps = new(3,pe,-1)):
+        c==_'$'?(ps = new(4,pe,-1)):(
+          m = vector256(0);
+          c==_'.'?copy(m,A):
+          c==92 && k<len?(x = i[++k]; copy(m,escape(x))):
+          c==_'['?(
+            neg = i[k+1]==_'^'; neg?++k;
+            first = 1;
+            for (++k, k<=len && (first || i[k]!=_']'), ++k,
+              first = 0; a = i[k];
+              a==92 && k<len?(x = i[++k]; e = escape(x); for (q = 0, q<256, ++q, e[q]?(m[q] = 1))):
+              i[k+1]==_'-' && k+2<=len && i[k+2]!=_']'?(cfill(m,a,i[k+2]); k += 2):
+              (m[a] = 1);
+            );
+            k>len?set('_err',3);
+            neg?for (q = 1, q<256, ++q, m[q] = !m[q]);
+          ):(m[c] = 1);
+          copy(C[256*nc],m);
+          ps = new(1,pe,-1); cls[ps] = nc++;
+        );
+      );
+    );
+    sp?set('_err',1);
+    close_alt();
+    final = new(5,-1,-1); o1[ae] = final; start = as;
+
+    # NFA simulation on each argument.
+    cur = vector(#N); nxt = cur; mark = cur; stk = vector(#2*N); gen = 0;
+    push(s) = (s>=0 && mark[s]!=gen?(mark[s] = gen; stk[top++] = s));
+    addstate(s0,bol,eol) = (
+      top = 0; push(s0);
+      while (top,
+        s = stk[--top]; t = type[s];
+        t==0?push(o1[s]):
+        t==1?(nxt[nn++] = s):
+        t==2?(push(o1[s]); push(o2[s])):
+        t==3?(bol?push(o1[s])):
+        t==4?(eol?push(o1[s])):(found = 1);
+      );
+    );
+
+    R = vector(#$1); n = nf = 0;
+    p = len + 2;   # Skip regex and its terminating 0.
+    while (p<w,
+      ++p;          # Skip marker.
+      L = 0; while (i[p+L], ++L);
+      found = 0; nn = 0; ++gen;
+      addstate(start,1,!L);
+      for (j = 0, j<L && !found, ++j,
+        ncur = nn; copy(cur,nxt,ncur); nn = 0; ++gen;
+        c = i[p+j]; c<0?(c += 256);
+        for (q = 0, q<ncur, ++q,
+          s = cur[q]; C[256*cls[s] + c]?addstate(o1[s],0,j==L-1);
+        );
+        addstate(start,0,j==L-1);
+      );
+      found?(R[nf++] = n); ++n;
+      p += L+1;
+    );
+    set('_nf',nf);
+    R"
+  if $_err==1 error "match_regex: Unbalanced parentheses in regular expression."
+  elif $_err==2 error "match_regex: Nothing to repeat before '*', '+' or '?' "\
+    "(for a shell pattern, use 'match_glob')."
+  elif $_err==3 error "match_regex: Unterminated bracket expression."
+  fi
+  # Keep only the indices of the matching arguments.
+  if $_nf (${}) z. 0,{$_nf-1} u {^} rm.
+  else u ""
+  fi
+
 #@cli max_w
 #@cli : Return the maximal width between selected images.
 max_w :
