@@ -7823,14 +7823,10 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
             arg_exec+=2; arg_exec_text+=2;
           }
 
-#ifdef gmic_noexec
-          print(0,"Execute external command '%s' %s (skipped, no exec allowed).",
-                arg_exec_text,
-                is_verbose?"in verbose mode":"");
-#else // #ifdef gmic_noexec
           print(0,"Execute external command '%s' %s",
                 arg_exec_text,
                 is_verbose?"in verbose mode.\n":".");
+#ifdef gmic_allow_exec
           cimg::mutex(31);
           const int errcode = cimg::system(arg_exec,0,is_verbose);
           cimg::mutex(31,0);
@@ -7839,7 +7835,10 @@ gmic& gmic::_run(const CImgList<char>& command_line, unsigned int& position,
           CImg<char>::string(title).move_to(status);
           if (errcode) print(0,"Command 'exec' returned error code %d.",
                              errcode);
-#endif // #ifdef gmic_noexec
+#else // #ifdef gmic_allow_exec
+          error(true,0,0,
+                "Command 'exec': This command is not allowed (not enabled at compilation time).");
+#endif // #ifdef gmic_allow_exec
           ++position;
           continue;
         }
