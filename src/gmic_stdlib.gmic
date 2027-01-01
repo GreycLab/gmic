@@ -72091,6 +72091,138 @@ _fx_water_caustics_density :
   i"
   rm[-2]
 
+#@gui Word Packing : fx_word_packing, fx_word_packing_preview(1)
+#@gui : Description = note{"<span color="#FF7024"><b>Description:</b></span> \
+# Fill opaque regions of input image with packed words.
+#@gui : "}, sep = separator()
+#@gui : Words = text(0,"G'MIC, Art, Image, Pixels, Colors, Shapes, Design")
+#@gui : note = note("(<i>Separate words with commas.</i>)")
+#@gui : Font = choice("Acme","Alfa Slab One","Arial","Arial Black","Bangers","Black Chancery",\
+# "Black Ops One","Cabin Sketch","Caprasimo","Carlito","Carnevalee Freakshow","Caveat","CheeseBurger",\
+# "Cheque","Cheque Black","Chlorinar","Comic Sans MS","Courier New","Creepster","EB Garamond","Fira Code",\
+# "Georgia","Great Vibes","Hidayatullah","Impact","Inter","Jaro","Libre Baskerville","Lobster",\
+# "Luckiest Guy","Macondo","Medieval Sharp","Merriweather","Montserrat","Odin Rounded","Open Sans",\
+# "Orbitron","Oswald","Pacifico","Palatino Linotype","Permanent Marker","Playfair Display","Roboto",\
+# "Roboto Slab","Satisfy","Sofia","Sunday Milk","Tex Gyre Adventor","Titan One","Times New Roman",\
+# "Typewriter","Verdana")
+#@gui : Bold = bool(0)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#FF5C40"><b>Packing Geometry:</b></span></small>")
+#@gui : Min Word Size (%) = float(2.5,0.5,50)
+#@gui : Max Word Size (%) = float(10,1,50)
+#@gui : Number of Scales = int(6,1,20)
+#@gui : Allow Rotation = choice{2,"None","180 deg.","90 deg.","Any"}
+#@gui : Spacing (px) = int(2,1,20)
+#@gui : Max Attempts = int(1024,64,8192)
+#@gui : Random Seed = ~int(0,0,65535)
+#@gui : sep = separator()
+#@gui : note = note("<small><span color="#FF5C40"><b>Colors:</b></span></small>")
+#@gui : Text = choice("Random Colors","First Color","First Color → Second Color","Input Image Colors")
+#@gui : First Color = ~color(255,255,255,255)_1
+#@gui : Second Color = ~color(64,192,255,255)_1
+#@gui : Background = choice{2,"Transparent","Input Image","Custom Color"}
+#@gui : Background Color = ~color(0,0,0,255)
+#@gui : sep = separator()
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2027/01/01</i>.</small>")
+fx_word_packing :
+  font_idx,is_bold,min_sz,max_sz,nb_scales,rot_mode,spacing,max_att,seed,\
+  col_mode,r1,g1,b1,a1,r2,g2,b2,a2,bg_mode,bgr,bgg,bgb,bga=${2-24}
+  foreach {
+    to_rgba w0,h0:=w,h +channels 3
+    if !iM rm. if $bg_mode==2 fc $bgr,$bgg,$bgb,$bga fi continue fi # Input is transparent everywhere
+    >=. 50% +r. 100%,1,1,1,2 +r.. 1,100%,1,1,2
+    eval "
+      x0 = w#-2; x1 = -1; y0 = h#-1; y1 = -1;
+      repeat (w#-2,k,i(#-2,k)>0?(x0 = min(x0,k); x1 = max(x1,k)));
+      repeat (h#-1,k,i(#-1,0,k)>0?(y0 = min(y0,k); y1 = max(y1,k)));
+      set('bx0',x0); set('by0',y0); set('bx1',x1); set('by1',y1);"
+    rm[-2,-1]
+    z. $bx0,$by0,$bx1,$by1
+    bw,bh:=w,h
+
+    +==. 0 *. 255 channels. -3,0
+    sz_min,sz_max:=min($min_sz,$max_sz),max($min_sz,$max_sz)
+    shape_sz:=min($bw,$bh)
+    font_h:=max(8,round($shape_sz*$sz_max%))
+    min_h:=max(4,round($shape_sz*$sz_min%))
+    max_w:=max(16,round(0.45*$shape_sz))
+    min_scale:=cut(100*$sz_min/$sz_max,1,100)
+    srand $seed
+    font $font_idx,$font_h,$is_bold font_id=${}
+    ('"$1"')
+    +==. {','} nb_max:=is+1 rm.
+    $nb_max,1,1,2,-1
+    eval "
+      k = 0; p0 = 0; const W = w#-2;
+      for (p = 0, p<=W, ++p,
+        if (p==W || i(#-2,p)==_',',
+          s = p0; e = p - 1;
+          while (s<=e && i(#-2,s)<=32 && i(#-2,s)>=0, ++s);
+          while (e>=s && i(#-2,e)<=32 && i(#-2,e)>=0, --e);
+          if (s<=e && i(#-2,s)!=0, I(#-1,k,0,0) = [ s,e ]; ++k);
+          p0 = p + 1;
+        );
+      );
+      set('nb_words',k)"
+    if !$nb_words rm[^0] if !$bg_mode *. 0 elif $bg_mode==2 fc $bgr,$bgg,$bgb,$bga fi continue fi # No words given
+    if !$col_mode" || "$col_mode==2
+      nb_rep:=cut(ceil(12/$nb_words),1,3)
+    else
+      nb_rep=1
+    fi
+
+    repeat $nb_words {
+      s,e:="I(#4,$>)"
+      +z[3] $s,$e
+      idx_w:=$!-1
+      word={$idx_w,t}
+      repeat $nb_rep {
+        if !$col_mode
+          h,sat,lit:=u(360),u(0.6,1),u(0.45,0.75)
+          ($h^$sat^$lit) hsl2rgb.
+          cr,cg,cb,ca:=i[0],i[1],i[2],255
+          rm.
+        elif $col_mode==1
+          cr,cg,cb,ca=$r1,$g1,$b1,$a1
+        elif $col_mode==2
+          t:=u
+          cr,cg,cb,ca:=lerp($r1,$r2,$t),lerp($g1,$g2,$t),lerp($b1,$b2,$t),lerp($a1,$a2,$t)
+        else
+          cr,cg,cb,ca=255,255,255,255
+        fi
+        0 t. $word,0,0,$font_id,1,$cr,$cg,$cb,$ca
+        if !$ca" || "!w" || "!h" || "!iM
+          rm.
+        elif w>$max_w
+          r. $max_w,{max($min_h,round(h*$max_w/w))},1,4,5 c. 0,255
+        fi
+      }
+      rm[$idx_w]
+    }
+    rm[3,4]
+    if $!<=3
+      rm[^0]
+      if !$bg_mode *. 0
+      elif $bg_mode==2 fc $bgr,$bgg,$bgb,$bga
+      fi
+      continue
+    fi
+    pack_sprites[2] [3--1],$nb_scales,$min_scale,$rot_mode,$spacing,$max_att
+    rm[3--1]
+    *[2] [1]
+    if $col_mode==3
+      f[2] "c<3?(i(#2,x,y,z,3)>0?i(#0,x+$bx0,y+$by0,z,c):0):i"
+    fi
+    rm[1]
+    if $bx0!=0" || "$by0!=0" || "$bx1!=$w0-1" || "$by1!=$h0-1 $w0,$h0,1,4,0 j. [1],$bx0,$by0 rm[1] fi
+    if !$bg_mode rm[0] elif $bg_mode==1 blend alpha else fc[0] $bgr,$bgg,$bgb,$bga blend alpha fi
+  }
+
+fx_word_packing_preview :
+  fx_word_packing $"*"
+  v_pcol,v_scol,v_bgcol:=1+[isint($11,1,2),$11==2,$20==2]
+  u "{}{}{}{}{}{}{}{}{}{}{}{}_"$v_pcol"{}_"$v_scol"{}{}_"$v_bgcol
+
 #@gui ____<b>Repair</b>
 #-----------------------
 
