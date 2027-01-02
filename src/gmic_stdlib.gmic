@@ -25431,26 +25431,42 @@ newton_fractal : check "isin(${6=1},0,1,2) && ${7=200}>=0 && ${8=0.01}>0"
     cabs(zn)<2?[ zn,iter ]:[ 0,0,iter ]"
 
 #@cli pack_sprites : [sprite_set],_nb_scales>=1,0<_min_scale<=100,\
-# _allow_rotation={ 0:None | 1:180 deg. | 2:90 deg. | 3:Any },_spacing,_max_attempts>0
+# 0<=_allow_rotation<=15,_spacing,_max_attempts>0
 #@cli : Try to randomly pack as many sprites as possible onto the 'empty' areas of an image.
 #@cli : Sprites may be optionally rotated and scaled during the packing process.
-#@cli : Selected image is the canvas that will be filled with the sprites.
-#@cli : The zero values of its alpha channel defines the potential locations for drawing the sprites.
-#@cli : '[sprite_set]' defines the set of sprites considered for filling the canvas.
-#@cli : The zero values of their alpha channels defines the sprite shape.
+#@cli : Selected image is the canvas that will be filled with the sprites. \
+# The zero values of its alpha channel defines the potential locations for drawing the sprites.
+#@cli : '[sprite_set]' defines the set of sprites considered for filling the canvas. \
+# The zero values of their alpha channels defines the sprite shape.
 #@cli : Sprite packing is done on random locations and iteratively with decreasing scales.
 #@cli : 'nb_scales' sets the number of decreasing scales considered for all specified sprites to be packed.
 #@cli : 'min_scale' (in %) sets the minimal size considered for packing (specified as a percentage of the
 #@cli : original sprite size).
+#@cli : 'allow_rotation' is a 4-bit mask specifying allowed rotations (0 deg. is always allowed):
+#@cli :  - bit 0 (1): Allow 90 deg. rotation.
+#@cli :  - bit 1 (2): Allow 180 deg. rotation.
+#@cli :  - bit 2 (4): Allow 270 deg. rotation.
+#@cli :  - bit 3 (8): Allow free rotation in [a-45 deg.,a+45 deg.] around each allowed multiple 'a' of 90 deg.
 #@cli : 'spacing' can be positive or negative.
 #@cli : 'max_attempts' defines the maximum number of attempts to pack a sprite for each scale.
 #@cli : Default values: 'nb_scales=1', 'min_scale=25', 'allow_rotation=0', 'spacing=1' and 'max_attempts=512'.
 #@cli : $ shape_heart 512 negate normalize 0,255 channels -3,0 repeat 2 { ball 48,${-rgb} } +pack_sprites[0] [^0],5,15
-pack_sprites : check "isint(${2=1},1) && inrange(${3=25},0,100,0,1) && isint(${4=0},0,3) && isint(${5=1}) && "\
+pack_sprites : check "isint(${2=1},1) && inrange(${3=25},0,100,0,1) && isint(${4=0},0,15) && isint(${5=1}) && "\
                      "isint(${6=512},1)"
-  e[^-1] "Randomly pack sprite$? with $2 scales, minimum scale $3%, "${"arg0 $4,no,\"180 deg.\",\"90 deg.\",any"}" "\
-         "rotation, spacing $5, and $6 maximum attempts for each scale."
   nb_scales,min_scale,allow_rotation,spacing,max_attempts=${2--1}
+  angles=0
+  if $allow_rotation&1 angles.=,90 fi
+  if $allow_rotation&2 angles.=,180 fi
+  if $allow_rotation&4 angles.=,270 fi
+  nb_angles:=1+(($allow_rotation&1)!=0)+(($allow_rotation&2)!=0)+(($allow_rotation&4)!=0)
+  if !$allow_rotation rot_desc=no
+  elif $allow_rotation==15 rot_desc=any
+  else
+    rot_desc=$angles" deg."
+    if $allow_rotation&8 rot_desc.=" (+/-45 deg.)" fi
+  fi
+  e[^-1] "Randomly pack sprite$? with $2 scales, minimum scale $3%, "$rot_desc" rotation, "\
+         "spacing $5, and $6 maximum attempts for each scale."
   nb_imgs=$! pass$1 nb_sprites:=$!-$nb_imgs
 
   foreach[^$nb_imgs--1] {
@@ -25493,8 +25509,9 @@ pack_sprites : check "isint(${2=1},1) && inrange(${3=25},0,100,0,1) && isint(${4
         if !0$sprite
           ind:=v(1,$nb_sprites)
           sel={-$ind-$nb_sprites*[2,1,0]}
-          if $allow_rotation==3 +rotate[$sel] {u(360)},1,0 round[-2,-1] !=[-2,-1] 0
-          elif inrange($allow_rotation,1,2) +rotate[$sel] {$allow_rotation==1?180*v:90*v(3)},0
+          ang:=[$angles,0][v($nb_angles-1)]
+          if $allow_rotation&8 +rotate[$sel] {$ang+u(-45,45)},1,0 round[-2,-1] !=[-2,-1] 0
+          elif $ang +rotate[$sel] $ang,0
           else sh[$sel]
           fi
           => sprite,mask_draw,mask_test
@@ -53065,8 +53082,9 @@ fx_rodilius :
 #@gui : url = link("Click here for a detailed description of this filter.",\
 # "http://gimpchat.com/viewtopic.php?f=28&t=7500&sid=5b483979826903b8f8fc8fdaf1767dae")
 #@gui : sep = separator()
-#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2025/06/06</i>.</small>")
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2027/01/02</i>.</small>")
 fx_shapeism :
+  allow_angle:=[0,2,7,15][$9]
   foreach {
     to_rgb
     +gradient_norm b. $13% ^. $12 quantize. $6,0,0
@@ -53087,7 +53105,7 @@ fx_shapeism :
       . a[-3--1] c
 
       # Pack sprites for given scale
-      rprogress "pack_sprites.. .,1,100,$9,$10,{2^(5+$11)}",{$>*100/$6},{($>+1)*100/$6} rm.
+      rprogress "pack_sprites.. .,1,100,"$allow_angle",$10,{2^(5+$11)}",{$>*100/$6},{($>+1)*100/$6} rm.
       channels. 0,1
     }
 
@@ -72111,7 +72129,9 @@ _fx_water_caustics_density :
 #@gui : Min Word Size (%) = float(2.5,0.5,50)
 #@gui : Max Word Size (%) = float(10,1,50)
 #@gui : Number of Scales = int(6,1,20)
-#@gui : Allow Rotation = choice{2,"None","180 deg.","90 deg.","Any"}
+#@gui : Allowed Orientations = choice{5,"0 deg.","0, 90 deg.","0, 180 deg.","0, 90, 180 deg.","0, 270 deg.",\
+# "0, 90, 270 deg.","0, 180, 270 deg.","0, 90, 180, 270 deg."}
+#@gui : Free Rotation (±45 deg.) = bool(0)
 #@gui : Spacing (px) = int(2,1,20)
 #@gui : Max Attempts = int(1024,64,8192)
 #@gui : Random Seed = ~int(0,0,65535)
@@ -72125,8 +72145,8 @@ _fx_water_caustics_density :
 #@gui : sep = separator()
 #@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2027/01/02</i>.</small>")
 fx_pack_words :
-  font_idx,is_bold,min_sz,max_sz,nb_scales,rot_mode,spacing,max_att,seed,\
-  col_mode,r1,g1,b1,a1,r2,g2,b2,a2,bg_mode,bgr,bgg,bgb,bga=${2-24}
+  font_idx,is_bold,min_sz,max_sz,nb_scales,rot_base,rot_free,spacing,max_att,seed,\
+  col_mode,r1,g1,b1,a1,r2,g2,b2,a2,bg_mode,bgr,bgg,bgb,bga=${2-25}
   foreach {
     to_rgba w0,h0:=w,h +channels 3
     if !iM rm. if $bg_mode==2 fc $bgr,$bgg,$bgb,$bga fi continue fi # Input is transparent everywhere
@@ -72147,6 +72167,7 @@ fx_pack_words :
     min_h:=max(4,round($shape_sz*$sz_min%))
     max_w:=max(16,round(0.45*$shape_sz))
     min_scale:=cut(100*$sz_min/$sz_max,1,100)
+    rot_mode:=$rot_base+8*$rot_free
     srand $seed
     font $font_idx,$font_h,$is_bold font_id=${}
     ('"$1"')
@@ -72218,8 +72239,8 @@ fx_pack_words :
 
 fx_pack_words_preview :
   fx_pack_words $"*"
-  v_pcol,v_scol,v_bgcol:=1+[isint($11,1,2),$11==2,$20==2]
-  u "{}{}{}{}{}{}{}{}{}{}{}{}_"$v_pcol"{}_"$v_scol"{}{}_"$v_bgcol
+  v_pcol,v_scol,v_bgcol:=1+[isint($12,1,2),$12==2,$21==2]
+  u "{}{}{}{}{}{}{}{}{}{}{}{}{}_"$v_pcol"{}_"$v_scol"{}{}_"$v_bgcol
 
 #@gui ____<b>Repair</b>
 #-----------------------
