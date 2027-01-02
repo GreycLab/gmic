@@ -3,7 +3,7 @@
 ## General
 1. Use English for all filter names, parameters, variables, and comments (for GUI localization, see #36).
 2. Indent 2 spaces/level.
-3. Keep all lines <120 chars (incl. indentation); wrap long lines with `\`. When wrapping a line, move any trailing `#` comment to the line above—otherwise the wrapped remainder of the comment is executed as code.
+3. Keep all lines <120 chars (incl. indentation); wrap long lines with `\`. Trailing `#` comments after the `\` on the same line are supported.
 4. Before defining a command name, verify it exists neither in the G'MIC standard library nor in other installed filters; the last definition silently overwrites earlier ones.
 5. Start each file with a brief summary of the algorithm steps. Before each internal command, document its purpose, expected selection, output, and arguments (`$1 = ...`).
 6. Inside long commands, comment the purpose of each block and non-obvious design choices (*why*, not *what*); avoid restating what the code already shows. Comments must never alter code behavior (verify by diffing files stripped of comments).
