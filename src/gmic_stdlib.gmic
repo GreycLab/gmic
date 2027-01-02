@@ -72091,12 +72091,12 @@ _fx_water_caustics_density :
   i"
   rm[-2]
 
-#@gui Word Packing : fx_word_packing, fx_word_packing_preview(1)
+#@gui Pack Words : fx_pack_words, fx_pack_words_preview(1)
 #@gui : Description = note{"<span color="#FF7024"><b>Description:</b></span> \
 # Fill opaque regions of input image with packed words.
 #@gui : "}, sep = separator()
-#@gui : Words = text(0,"G'MIC, Art, Image, Pixels, Colors, Shapes, Design")
-#@gui : note = note("(<i>Separate words with commas.</i>)")
+#@gui : Words = text(0,"G'MIC Art Image Pixels Colors Shapes Design")
+#@gui : note = note("(<i>Separate words with spaces.</i>)")
 #@gui : Font = choice("Acme","Alfa Slab One","Arial","Arial Black","Bangers","Black Chancery",\
 # "Black Ops One","Cabin Sketch","Caprasimo","Carlito","Carnevalee Freakshow","Caveat","CheeseBurger",\
 # "Cheque","Cheque Black","Chlorinar","Comic Sans MS","Courier New","Creepster","EB Garamond","Fira Code",\
@@ -72123,8 +72123,8 @@ _fx_water_caustics_density :
 #@gui : Background = choice{2,"Transparent","Input Image","Custom Color"}
 #@gui : Background Color = ~color(0,0,0,255)
 #@gui : sep = separator()
-#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2027/01/01</i>.</small>")
-fx_word_packing :
+#@gui : note = note("<small>Author: <i>David Tschumperlé</i>.      Latest Update: <i>2027/01/02</i>.</small>")
+fx_pack_words :
   font_idx,is_bold,min_sz,max_sz,nb_scales,rot_mode,spacing,max_att,seed,\
   col_mode,r1,g1,b1,a1,r2,g2,b2,a2,bg_mode,bgr,bgg,bgb,bga=${2-24}
   foreach {
@@ -72150,16 +72150,14 @@ fx_word_packing :
     srand $seed
     font $font_idx,$font_h,$is_bold font_id=${}
     ('"$1"')
-    +==. {','} nb_max:=is+1 rm.
+    +<=. 32 nb_max:=is+1 rm.
     $nb_max,1,1,2,-1
     eval "
       k = 0; p0 = 0; const W = w#-2;
       for (p = 0, p<=W, ++p,
-        if (p==W || i(#-2,p)==_',',
+        if (p==W || (i(#-2,p)>=0 && i(#-2,p)<=32),
           s = p0; e = p - 1;
-          while (s<=e && i(#-2,s)<=32 && i(#-2,s)>=0, ++s);
-          while (e>=s && i(#-2,e)<=32 && i(#-2,e)>=0, --e);
-          if (s<=e && i(#-2,s)!=0, I(#-1,k,0,0) = [ s,e ]; ++k);
+          if (s<=e, I(#-1,k,0,0) = [ s,e ]; ++k);
           p0 = p + 1;
         );
       );
@@ -72218,8 +72216,8 @@ fx_word_packing :
     if !$bg_mode rm[0] elif $bg_mode==1 blend alpha else fc[0] $bgr,$bgg,$bgb,$bga blend alpha fi
   }
 
-fx_word_packing_preview :
-  fx_word_packing $"*"
+fx_pack_words_preview :
+  fx_pack_words $"*"
   v_pcol,v_scol,v_bgcol:=1+[isint($11,1,2),$11==2,$20==2]
   u "{}{}{}{}{}{}{}{}{}{}{}{}_"$v_pcol"{}_"$v_scol"{}{}_"$v_bgcol
 
